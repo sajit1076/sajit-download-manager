@@ -1,5 +1,6 @@
 """Checks GitHub Releases for a newer SDM-Setup.exe."""
-import hashlib, json, re, subprocess, tempfile, urllib.request
+import hashlib, json, re, subprocess, tempfile
+import urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 import tools
 
@@ -23,12 +24,36 @@ def configured():
     return "/" in repo and not repo.startswith("YOUR-")
 
 
+def open_url(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "SajitDownloadManager"})
+    return urllib.request.urlopen(req, timeout=20)
+
+
+def from_website(repo):
+    """The API allows few requests per IP address, the normal web page does not count.
+
+    github.com/<repo>/releases/latest redirects to .../releases/tag/<tag>.
+    """
+    with open_url(f"https://github.com/{repo}/releases/latest") as r:
+        final = r.geturl()
+    if "/releases/tag/" not in final:
+        raise IOError("no release has been published yet")
+    tag = final.rsplit("/releases/tag/", 1)[1]
+    url = f"https://github.com/{repo}/releases/download/{tag}/SDM-Setup.exe"
+    return {"tag_name": urllib.parse.unquote(tag), "body": "",
+            "assets": [{"name": "SDM-Setup.exe", "browser_download_url": url}]}
+
+
 def check():
     """Return the newer release as a dict, or None when up to date."""
-    req = urllib.request.Request(API.format(read("repo.txt")),
-                                 headers={"User-Agent": "SajitDownloadManager"})
-    with urllib.request.urlopen(req, timeout=20) as r:
-        release = json.load(r)
+    repo = read("repo.txt")
+    try:
+        with open_url(API.format(repo)) as r:
+            release = json.load(r)
+    except urllib.error.HTTPError as e:
+        if e.code not in (403, 429):  # only the rate limit has another way
+            raise
+        release = from_website(repo)
     if number(release["tag_name"]) <= number(read("version.txt")):
         return None
     for asset in release["assets"]:
