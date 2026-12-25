@@ -1,0 +1,35 @@
+name: Build Sajit Download Manager
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies & Build EXE
+        shell: cmd
+        run: |
+          pip install pyinstaller
+          call BUILD.bat
+
+      - name: Compile Inno Setup Installer
+        run: |
+          iscc installer.iss
+
+      - name: Upload Installer Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sajit-download-manager-installer
+          path: Output/*.exe
