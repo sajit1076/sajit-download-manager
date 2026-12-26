@@ -21,8 +21,8 @@ Download only your own content or content you have permission to save.
 DRM protected videos are not supported.
 
 ## Build SDM-Setup.exe
-Upload this repository to GitHub, open **Actions > Build SDM Setup > Run workflow**,
-then download the `SDM-Setup` artifact. Attach it to a Release to share it.
+Upload this repository to GitHub, open **Actions > Build Sajit Download Manager > Run workflow**,
+then download the `SDM-Setup` artifact (`SDM-Setup-signed` once signing is set up). Attach it to a Release to share it.
 
 Firefox: add repository secrets `AMO_KEY` and `AMO_SECRET` (from addons.mozilla.org)
 so the build can get the extension signed. Without them the installer has no Firefox add-on.
@@ -30,14 +30,16 @@ so the build can get the extension signed. Without them the installer has no Fir
 ## Publishing an update
 1. Put `username/repository` in `repo.txt` (once; the repository must be public).
 2. Raise the number in `version.txt` (for example 3.2).
-3. Run `BUILD.bat`.
-4. On GitHub: **Releases > Draft a new release**, tag `v3.2`, attach `Output\SDM-Setup.exe`, publish.
+3. Push the source to GitHub and run the workflow (`BUILD.bat` makes an unsigned test build).
+4. On GitHub: **Releases > Draft a new release**, tag `v3.2`, attach `SDM-Setup.exe` from the workflow, publish.
 
 Installed copies show **Update available** within 6 hours or at the next start.
 
 ## Code Signing Policy
 
 Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+Releases up to 3.6 are not signed yet.
 
 ### Team Roles
 - **Author & Maintainer:** [@sajit1076](https://github.com/sajit1076)

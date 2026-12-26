@@ -16,6 +16,14 @@ UninstallDisplayIcon={app}\SDM.exe
 OutputDir=Output
 OutputBaseFilename=SDM-Setup
 CloseApplications=yes
+VersionInfoVersion={#AppVer}
+VersionInfoProductName=Sajit Download Manager
+VersionInfoProductTextVersion={#AppVer}
+; GitHub Actions passes /DSignedBuild, so the uninstaller can be signed too
+#ifdef SignedBuild
+SignedUninstaller=yes
+SignedUninstallerDir=uninst
+#endif
 
 [Tasks]
 Name: desktopicon; Description: "Desktop icon"

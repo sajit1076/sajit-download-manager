@@ -62,6 +62,18 @@ button.addEventListener("click", async (event) => {
   );
 });
 
+// Read the quality list early, so it is ready when the button is clicked
+let seen = "", since = 0, fetched = "";
+function prefetch() {
+  const page = location.href;
+  if (page !== seen) [seen, since] = [page, Date.now()];
+  const youtube = /(^|\.)youtube\.com$/.test(location.hostname);
+  if (!youtube || !/^\/(watch|shorts)/.test(location.pathname)) return;
+  if (document.hidden || fetched === page || Date.now() - since < 1500) return;
+  fetched = page;
+  ask({ action: "formats" });
+}
+
 setInterval(() => {
   const area = (r) => r.width * r.height;
   const box = [...document.querySelectorAll("video")]
@@ -69,12 +81,14 @@ setInterval(() => {
     .filter((r) => r.width > 200 && r.height > 120 && r.bottom > 0 && r.top < innerHeight)
     .sort((a, b) => area(b) - area(a))[0];
   if (shownFor !== location.href) menu.style.display = "none";
-  if (!box) {
+  // like IDM: nothing on top of a full screen video
+  if (!box || document.fullscreenElement) {
+    menu.style.display = "none";
     wrap.style.display = "none";
     return;
   }
-  const host = document.fullscreenElement || document.documentElement;
-  if (wrap.parentNode !== host) host.appendChild(wrap);
+  if (wrap.parentNode !== document.documentElement) document.documentElement.appendChild(wrap);
+  prefetch();
   wrap.style.display = "block";
   // below the top edge, so it does not sit on top of other download buttons
   wrap.style.top = Math.max(box.top + 40, 8) + "px";

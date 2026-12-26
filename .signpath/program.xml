@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration, slug: program -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="SDM.exe" product-name="Sajit Download Manager" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+    <!-- the Inno Setup uninstaller -->
+    <pe-file path="uninst-*.e32">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

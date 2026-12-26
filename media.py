@@ -5,6 +5,7 @@ import engine
 from tools import TOOLS, NOWIN
 
 _cache = {}
+_locks = {}
 
 
 class Job:
@@ -68,6 +69,11 @@ def make_choices(data):
 
 
 def lookup(url, fresh=False):
+    with _locks.setdefault(url, threading.Lock()):
+        return _lookup(url, fresh)
+
+
+def _lookup(url, fresh):
     """Return (title, choices). Results are kept for 10 minutes."""
     old = _cache.get(url)
     if old and not fresh and time.time() - old[0] < 600:

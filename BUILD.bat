@@ -8,7 +8,9 @@ py -m pip install --upgrade pyinstaller pystray pillow
 if errorlevel 1 goto fail
 
 echo [2/4] Building SDM.exe...
-py -m PyInstaller --noconfirm --windowed --onedir --name SDM --icon logo.ico --hidden-import pystray._win32 downloader.pyw
+py make_version_info.py
+if errorlevel 1 goto fail
+py -m PyInstaller --noconfirm --version-file version_info.txt --windowed --onedir --name SDM --icon logo.ico --hidden-import pystray._win32 downloader.pyw
 if errorlevel 1 goto fail
 
 echo [3/4] Inno Setup...

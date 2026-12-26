@@ -1,0 +1,12 @@
+tools/
+__pycache__/
+*.zip
+dist/
+build/
+Output/
+signed/
+*.spec
+settings.json
+history.json
+version_info.txt
+uninst/

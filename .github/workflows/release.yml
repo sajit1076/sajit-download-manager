@@ -1,14 +1,27 @@
 name: Build Sajit Download Manager
 
+# Signing starts by itself once these exist in Settings > Secrets and variables > Actions:
+#   variable SIGNPATH_ORGANIZATION_ID, secret SIGNPATH_API_TOKEN
+# Optional variables: SIGNPATH_PROJECT_SLUG, SIGNPATH_POLICY_SLUG
+# Without them the workflow makes an unsigned installer.
+
 on:
   push:
     tags:
       - 'v*'
   workflow_dispatch:
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+      PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG || 'sajit-download-manager' }}
+      POLICY: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -16,20 +29,123 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.13'
 
-      - name: Install dependencies & Build EXE
+      - name: Read version
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Get-Content version.txt -Raw).Trim()
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Tag $env:GITHUB_REF_NAME does not match version.txt ($version)"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Build SDM.exe
         shell: cmd
         run: |
-          pip install pyinstaller
-          call BUILD.bat
+          python -m pip install pyinstaller pystray pillow || exit /b 1
+          python make_version_info.py || exit /b 1
+          python -m PyInstaller --noconfirm --version-file version_info.txt --windowed --onedir --name SDM --icon logo.ico --hidden-import pystray._win32 downloader.pyw || exit /b 1
 
-      - name: Compile Inno Setup Installer
-        run: |
-          iscc installer.iss
+      # ---- unsigned build ----
+      - name: Make unsigned installer
+        if: env.SIGN != 'true'
+        run: iscc installer.iss
 
-      - name: Upload Installer Artifact
+      - name: Upload unsigned installer
+        if: env.SIGN != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: sajit-download-manager-installer
-          path: Output/*.exe
+          name: SDM-Setup
+          path: Output/SDM-Setup.exe
+          if-no-files-found: error
+
+      # ---- signed build: first the program and uninstaller, then the installer ----
+      - name: Prepare files to sign
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory uninst, tosign | Out-Null
+          # The first run stops on purpose after writing the unsigned uninstaller
+          iscc /DSignedBuild installer.iss
+          if (-not (Test-Path uninst\uninst-*.e32)) { throw 'Inno Setup did not write the uninstaller' }
+          Copy-Item dist\SDM\SDM.exe, uninst\uninst-*.e32 tosign
+          exit 0
+
+      - name: Upload program for signing
+        if: env.SIGN == 'true'
+        id: program
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-program
+          path: tosign/*
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign program (approve it in SignPath)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.PROJECT }}
+          signing-policy-slug: ${{ env.POLICY }}
+          artifact-configuration-slug: program
+          github-artifact-id: ${{ steps.program.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 10800
+          output-artifact-directory: signed-program
+          parameters: |
+            version: "${{ steps.version.outputs.version }}"
+
+      - name: Make installer from signed files
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          Copy-Item signed-program\SDM.exe dist\SDM\SDM.exe -Force
+          Copy-Item signed-program\uninst-*.e32 uninst -Force
+          iscc /DSignedBuild installer.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Upload installer for signing
+        if: env.SIGN == 'true'
+        id: installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-installer
+          path: Output/SDM-Setup.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign installer (approve it in SignPath)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.PROJECT }}
+          signing-policy-slug: ${{ env.POLICY }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 10800
+          output-artifact-directory: signed-installer
+          parameters: |
+            version: "${{ steps.version.outputs.version }}"
+
+      - name: Show signatures
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          $files = Get-Item signed-program\*, signed-installer\SDM-Setup.exe | Get-AuthenticodeSignature
+          $files | Format-List Path, Status, SignerCertificate
+          if ($files | Where-Object { -not $_.SignerCertificate }) { throw 'A file is not signed' }
+
+      - name: Upload signed installer
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SDM-Setup-signed
+          path: signed-installer/SDM-Setup.exe
+          if-no-files-found: error
