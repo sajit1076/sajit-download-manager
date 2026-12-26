@@ -1,0 +1,102 @@
+name: Test SDM on a Mac with pictures
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - mac-test
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/mac.yml
+
+  user:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            cpu: arm64
+          - runner: macos-15-intel
+            cpu: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      PICTURES: ${{ github.workspace }}/pictures
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: SDM-mac-${{ matrix.cpu }}
+
+      - name: Install from the .dmg like a user
+        run: |
+          mkdir -p "$PICTURES"
+          dmg="SDM-mac-${{ matrix.cpu }}.dmg"
+          xattr -w com.apple.quarantine "0081;$(printf %x $(date +%s));Safari;" "$dmg"  # as if from a browser
+          hdiutil attach "$dmg"
+          open /Volumes/SDM && sleep 4 && screencapture -x "$PICTURES/01-dmg.png"
+          ls -la /Volumes/SDM
+          cp -R /Volumes/SDM/SDM.app /Applications/
+          cp -R "/Volumes/SDM/SDM Browser Extension" ~/Documents/
+          osascript -e 'tell application "Finder" to close windows' || true
+          echo "macOS says (rejected is expected, SDM is not signed by Apple):"
+          spctl --assess --verbose /Applications/SDM.app || true
+
+      - name: First start
+        run: |
+          xattr -dr com.apple.quarantine /Applications/SDM.app  # the same as Open Anyway
+          open /Applications/SDM.app
+          sleep 6; screencapture -x "$PICTURES/02-first-start.png"
+          tools="$HOME/Library/Application Support/SDM/tools"
+          for i in $(seq 1 60); do [ -x "$tools/deno" ] && [ ! -e "$tools/temp.download" ] && break; sleep 3; done
+          sleep 3; screencapture -x "$PICTURES/03-tools-ready.png"
+          ls -l "$tools"; test -x "$tools/deno"; test -x "$tools/ffmpeg"; test -x "$tools/yt-dlp"
+          pkill -x SDM; sleep 2
+
+      - name: Tour of all windows
+        run: SDM_TOUR="$PICTURES" /Applications/SDM.app/Contents/MacOS/SDM --tour
+
+      - name: Browser extension
+        run: |
+          python -m pip install -q playwright && python -m playwright install chromium
+          open /Applications/SDM.app
+          for i in $(seq 1 30); do nc -z 127.0.0.1 47821 && break; sleep 1; done
+          python tests/mac_browser.py ~/Documents/"SDM Browser Extension" "$PICTURES"
+          pkill -x SDM; sleep 1
+
+      - name: Tour in the Mac's own dark mode
+        if: always()
+        run: |
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || defaults write -g AppleInterfaceStyle Dark
+          SDM_TOUR="$PICTURES/mac-dark" /Applications/SDM.app/Contents/MacOS/SDM --tour
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.cpu }}
+          path: pictures
+
+  # A branch with only the pictures, so they can be seen without signing in
+  pictures:
+    needs: user
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pictures-*
+      - run: |
+          git init -q -b mac-pictures
+          git add pictures-*
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Pictures from run $GITHUB_RUN_ID"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" mac-pictures

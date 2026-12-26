@@ -4,7 +4,7 @@ from pathlib import Path
 version = Path("version.txt").read_text().strip()
 files = [("version.txt", "."), ("repo.txt", "."), ("logo.png", "."), ("banner.png", "."),
          ("LICENSE", "."), ("icons", "icons")]
-a = Analysis(["downloader.pyw"], datas=files, hiddenimports=["selftest"], excludes=["pystray", "PIL"])
+a = Analysis(["downloader.pyw"], datas=files, hiddenimports=["selftest", "tour"], excludes=["pystray", "PIL"])
 exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="SDM", console=False)
 app = BUNDLE(
     COLLECT(exe, a.binaries, a.datas, name="SDM"),

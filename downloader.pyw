@@ -490,6 +490,9 @@ if __name__ == "__main__":
     if "--self-test" in sys.argv:  # used by the Mac build on GitHub
         import selftest
         sys.exit(selftest.run(App))
+    if "--tour" in sys.argv:  # opens every window and takes pictures of them
+        import tour
+        sys.exit(tour.run(App))
     if bridge.show_running():  # already open in the background: just show it
         sys.exit()
     sharp_text()  # must run before the first window is created
