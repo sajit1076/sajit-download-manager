@@ -1,0 +1,42 @@
+name: Publish a release
+
+# Push a tag such as v3.7: Windows and Mac are built and tested, then the release is published.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  windows:
+    uses: ./.github/workflows/release.yml
+    secrets: inherit
+
+  mac:
+    uses: ./.github/workflows/mac.yml
+
+  publish:
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: SDM-*
+          path: files
+          merge-multiple: true
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l files
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
+            --title "Sajit Download Manager ${GITHUB_REF_NAME#v}" --notes-file RELEASE_NOTES.md \
+            files/SDM-Setup.exe files/SDM-mac-arm64.dmg files/SDM-mac-x64.dmg

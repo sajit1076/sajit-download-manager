@@ -6,10 +6,8 @@ name: Build Sajit Download Manager
 # Without them the workflow makes an unsigned installer.
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
+  workflow_call:  # publish.yml runs this for a release
 
 permissions:
   contents: read
@@ -70,6 +68,23 @@ jobs:
       - name: Make unsigned installer
         if: env.SIGN != 'true'
         run: iscc installer.iss
+
+      - name: Install SDM and test it
+        if: env.SIGN != 'true'
+        shell: pwsh
+        run: |
+          $setup = Start-Process Output\SDM-Setup.exe '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          if (-not $setup.WaitForExit(120000)) { throw 'The installer did not finish' }
+          if ($setup.ExitCode -ne 0) { throw "The installer stopped with code $($setup.ExitCode)" }
+          Start-Sleep 5
+          Get-Process SDM -ErrorAction SilentlyContinue | Stop-Process -Force  # setup starts SDM at the end
+          Start-Sleep 2
+          $app = "$env:LOCALAPPDATA\Programs\SDM"
+          if ($env:HAS_AMO -eq 'true' -and -not (Test-Path "$app\sdm-firefox.xpi")) { throw 'The Firefox extension is missing' }
+          $test = Start-Process "$app\SDM.exe" '--self-test' -PassThru
+          if (-not $test.WaitForExit(300000)) { $test.Kill(); throw 'The self-test did not finish' }
+          if ($test.ExitCode -ne 0) { throw "The self-test failed with code $($test.ExitCode)" }
+          'Installed SDM passed the self-test'
 
       - name: Upload unsigned installer
         if: env.SIGN != 'true'

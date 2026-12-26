@@ -92,8 +92,8 @@ extension ID in `EdgeId` in `installer.iss`.
 ## Publishing an update
 1. Put `username/repository` in `repo.txt` (once; the repository must be public).
 2. Raise the number in `version.txt` (for example 3.2).
-3. Push the source to GitHub and run the workflow (`BUILD.bat` makes an unsigned test build).
-4. On GitHub: **Releases > Draft a new release**, tag `v3.2`, attach `SDM-Setup.exe` and both Mac `.dmg` files from the workflows, publish.
+3. Write what changed in `RELEASE_NOTES.md` and push the source to GitHub (`BUILD.bat` makes a test build).
+4. Push a tag with the same number: `git tag v3.2`, then `git push origin v3.2`. GitHub builds and tests SDM for Windows and Mac and publishes the release only if everything passes.
 
 Installed copies show **Update available** within 6 hours or at the next start.
 

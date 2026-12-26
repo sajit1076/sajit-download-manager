@@ -1,12 +1,8 @@
 name: Build SDM for Mac
 
 on:
-  push:
-    tags:
-      - 'v*'
-    branches:
-      - mac-version
   workflow_dispatch:
+  workflow_call:  # publish.yml runs this for a release
 
 permissions:
   contents: read
