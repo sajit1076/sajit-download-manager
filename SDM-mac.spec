@@ -14,6 +14,8 @@ app = BUNDLE(
         "CFBundleDisplayName": "Sajit Download Manager",
         "NSHumanReadableCopyright": "Copyright (c) 2026 Sajit Hasan",
         "NSHighResolutionCapable": True,
+        # SDM has its own dark theme; mixed with the dark mode of the Mac it is half dark
+        "NSRequiresAquaSystemAppearance": True,
         # the browser button "SDM is not running" opens this kind of link
         "CFBundleURLTypes": [{"CFBundleURLName": "SDM", "CFBundleURLSchemes": ["sdm"]}],
     })

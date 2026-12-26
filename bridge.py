@@ -1,9 +1,16 @@
 """Local bridge: lets the browser extension hand links to the app (127.0.0.1 only)."""
-import json, threading, urllib.request
+import json, socketserver, threading, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import engine, media
 
 PORT = 47821
+
+
+class Server(ThreadingHTTPServer):
+    def server_bind(self):
+        """Without the name lookup of HTTPServer: a Mac asks for "local network" access because of it."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def show_running():
@@ -69,6 +76,6 @@ def start(inbox, handler=None, show=None):
             self.end_headers()
             self.wfile.write(body)
 
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    server = Server(("127.0.0.1", PORT), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

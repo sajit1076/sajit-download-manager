@@ -66,7 +66,6 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM SDM.exe"; Flags: runhidden; 
 Filename: "{app}\SDM.exe"; Flags: nowait; Check: WizardSilent
 Filename: "{app}\SDM.exe"; Description: "Run SDM"; Flags: postinstall nowait skipifsilent
 Filename: "{app}\BROWSER-SETUP.html"; Description: "How to enable the browser extension"; Flags: postinstall shellexec nowait skipifsilent
-Filename: "{code:Firefox}"; Parameters: """{app}\sdm-firefox.xpi"""; Description: "Add the Firefox extension"; Check: CanAddToFirefox; Flags: postinstall nowait skipifsilent
 
 [UninstallDelete]
 Type: files; Name: "{app}\history.json"
@@ -81,19 +80,4 @@ var
 begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM SDM.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Result := '';
-end;
-
-function Firefox(Param: String): String;
-var
-  Key: String;
-begin
-  Key := 'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\firefox.exe';
-  if not RegQueryStringValue(HKCU, Key, '', Result) then
-    if not RegQueryStringValue(HKLM, Key, '', Result) then
-      Result := '';
-end;
-
-function CanAddToFirefox: Boolean;
-begin
-  Result := FileExists(ExpandConstant('{app}\sdm-firefox.xpi')) and FileExists(Firefox(''));
 end;

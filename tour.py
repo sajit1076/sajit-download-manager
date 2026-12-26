@@ -4,9 +4,9 @@ Used by .github/workflows/mac-test.yml. SDM_TOUR is the folder for the pictures.
 """
 import hashlib, os, re, shutil, subprocess, tempfile, threading, time
 import tkinter as tk
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-import tools
+import bridge, dialogs, tools
 
 DATA = hashlib.sha256(b"SDM").digest() * (12 * 1024 * 1024 // 32)
 sent = [0]
@@ -42,12 +42,13 @@ def run(App):
     pictures = Path(os.environ["SDM_TOUR"])
     pictures.mkdir(parents=True, exist_ok=True)
     temp = Path(tempfile.mkdtemp())
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+    server = bridge.Server(("127.0.0.1", 0), Slow)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     app, errors = App(), []
     app.report_callback_exception = lambda *e: errors.append(e)
     app.base.set(str(temp))
     app.folders = {}
+    app.firefox_asked = True  # its window is opened below
 
     def wait(ready, seconds, what):
         end = time.monotonic() + seconds
@@ -102,6 +103,9 @@ def run(App):
         close_windows()
         picture("16-list")
 
+        dialogs.FirefoxOffer(app, lambda: None)
+        picture("165-firefox")
+        close_windows()
         app.settings_dialog()
         picture("17-settings")
         app.dark.set(True)

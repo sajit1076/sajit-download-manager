@@ -3,7 +3,7 @@ import json, os, time, webbrowser
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
-import dialogs, engine, update
+import dialogs, engine, firefox, update
 from tools import APP, DATA, MAC
 
 CONTACT = "https://t.me/sajit_hasan"
@@ -26,7 +26,8 @@ class MainWindow:
                                ("Remove from list", self.remove), None,
                                ("Clear completed", self.clear_completed),
                                ("Clear whole list", self.clear_all))),
-                ("Options", (("Settings", self.settings_dialog), ("Update Tools", self.update_tools))),
+                ("Options", (("Settings", self.settings_dialog), ("Update Tools", self.update_tools))
+                 + ((("Add to Firefox", self.add_to_firefox),) if firefox.XPI.exists() else ())),
                 ("Help", (("Contact on Telegram", lambda: webbrowser.open(CONTACT)),
                           ("Check for Update", lambda: self.check_update(True)), None,
                           ("About SDM", self.about)))):
@@ -276,3 +277,4 @@ class MainWindow:
         self.style.map("TButton", background=[("active", field)])
         self.style.map("TCheckbutton", background=[("active", bg)])
         self.configure(bg=bg)
+        self.option_add("*Toplevel.background", bg)  # for windows opened from now on

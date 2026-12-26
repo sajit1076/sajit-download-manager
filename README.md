@@ -62,7 +62,7 @@ Good to know:
 - Not in the Mac version yet: menu bar icon, turning the computer off after downloads, the Firefox add-on.
 
 ## Browser extension on Windows
-- **Firefox:** setup opens Firefox, click **Add** (in releases that include the signed add-on).
+- **Firefox:** SDM sees Firefox and asks once to add the extension: click **Add to Firefox**, then **Add** in Firefox. Later: SDM > **Options** > **Add to Firefox**.
 - **Edge:** once the extension is in Edge Add-ons, Edge asks to turn it on. Until then, add it by hand.
   The Edge Add-ons version does nothing on YouTube.
 - **Chrome, Brave:** add it by hand.

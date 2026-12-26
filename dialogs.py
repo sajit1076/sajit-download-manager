@@ -330,6 +330,24 @@ class UpdateOffer(tk.Toplevel):
         front(self)
 
 
+class FirefoxOffer(tk.Toplevel):
+    def __init__(self, app, add):
+        super().__init__(app)
+        self.title("Add SDM to Firefox")
+        self.resizable(False, False)
+        box = ttk.Frame(self, padding=14)
+        box.pack()
+        ttk.Label(box, wraplength=px(self, 400), text="Firefox is on this computer. Add the SDM extension, so that "
+                  "SDM can download files and videos from Firefox?\n\nFirefox opens and asks you too: click Add there."
+                  ).pack(anchor="w")
+        buttons = ttk.Frame(box)
+        buttons.pack(pady=(12, 0))
+        ttk.Button(buttons, text="Add to Firefox",
+                   command=lambda: (self.destroy(), add())).pack(side="left", padx=8)
+        ttk.Button(buttons, text="No", command=self.destroy).pack(side="left", padx=8)
+        front(self)
+
+
 class Setup(tk.Toplevel):
     def __init__(self, app):
         super().__init__(app)

@@ -1,6 +1,7 @@
-- New: Mac version (beta) for Apple Silicon and Intel
-- New: Firefox extension, setup offers to add it with one click
-- New: install on Windows with one PowerShell command
+- Firefox: SDM now asks by itself to add its extension, also after an update or when Firefox is installed later
+- New menu: Options > Add to Firefox
+- Mac: no more "find devices on local networks" question when SDM starts
+- Mac: windows look right when the Mac is in dark mode
 
 Which file: Windows = SDM-Setup.exe, Mac M1 or newer = SDM-mac-arm64.dmg, Mac Intel = SDM-mac-x64.dmg
 

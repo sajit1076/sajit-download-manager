@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse, unquote
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
-import bridge, engine, media, tools, dialogs, update, ui, tray
+import bridge, engine, media, tools, dialogs, firefox, update, ui, tray
 from tools import APP, DATA, MAC, NOWIN
 
 FILE_EXT = {e for group in engine.CATEGORIES.values() for e in group.split()}
@@ -42,7 +42,8 @@ class App(ui.MainWindow, tk.Tk):
         self.current = self.job = self.window = self.start_at = self.setup = None
         self.running = self.installing = False
         self.last_clip = ""
-        self.offer = None
+        self.offer = self.firefox_offer = None
+        self.firefox_asked = saved.get("firefox_asked", False)
         self.base = tk.StringVar(value=saved.get("base", str(Path.home() / "Downloads")))
         self.quality = tk.StringVar(value=saved.get("quality", "720p"))
         self.conns = tk.StringVar(value=saved.get("conns", "16"))
@@ -56,9 +57,9 @@ class App(ui.MainWindow, tk.Tk):
         if (APP / "logo.png").exists():
             self.logo = tk.PhotoImage(file=str(APP / "logo.png"))
             self.iconphoto(True, self.logo)
+        self.theme()  # before the widgets: on a Mac they keep half of the old theme otherwise
         self.build_ui()
         self.protocol("WM_DELETE_WINDOW", self.hide)
-        self.theme()
         self.load_history()
         try:
             self.server = bridge.start(self.ui, self.browser_request, self.show_window)
@@ -66,6 +67,7 @@ class App(ui.MainWindow, tk.Tk):
             self.status.set("Browser connection failed (is SDM already open?)")
         self.after(200, self.poll)
         self.after(3000, self.auto_check)
+        self.after(6000, self.offer_firefox)
         self.tray = tray.start(self.ui, self.show_window, self.close)
         if MAC:  # a click on the Dock icon, a sdm: link, and Command-Q
             self.createcommand("::tk::mac::ReopenApplication", self.show_window)
@@ -82,7 +84,8 @@ class App(ui.MainWindow, tk.Tk):
 
     def save_settings(self):
         data = dict(folders=self.folders, base=self.base.get(), quality=self.quality.get(),
-                    conns=self.conns.get(), show_complete=self.show_complete.get())
+                    conns=self.conns.get(), show_complete=self.show_complete.get(),
+                    firefox_asked=self.firefox_asked)
         try:
             SETTINGS.write_text(json.dumps(data), encoding="utf-8")
         except OSError:
@@ -395,6 +398,28 @@ class App(ui.MainWindow, tk.Tk):
                     messagebox.showerror("Update failed", error)
             self.ui.put(end)
         threading.Thread(target=job, daemon=True).start()
+
+    # ---- Firefox extension
+    def offer_firefox(self):
+        """Ask once, as soon as Firefox is there, also when it is installed after SDM."""
+        if self.firefox_asked or not firefox.XPI.exists():
+            return
+        self.after(10000, self.offer_firefox)
+        busy = (self.installing or self.current or self.state() != "normal"
+                or any(isinstance(w, tk.Toplevel) for w in self.winfo_children()))
+        if busy or not firefox.program():
+            return
+        self.firefox_asked = True
+        self.save_settings()
+        if not firefox.added():
+            self.firefox_offer = dialogs.FirefoxOffer(self, self.add_to_firefox)
+
+    def add_to_firefox(self):
+        try:
+            if not firefox.add():
+                messagebox.showinfo("Firefox", "Firefox is not installed on this computer.")
+        except OSError as e:
+            messagebox.showerror("Firefox", str(e))
 
     # ---- tools, clipboard, main loop
     def update_tools(self):
