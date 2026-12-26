@@ -6,6 +6,7 @@ build/
 Output/
 signed/
 *.spec
+!SDM-mac.spec
 settings.json
 history.json
 version_info.txt

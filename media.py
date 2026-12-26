@@ -1,9 +1,10 @@
 """Video pages: list qualities with yt-dlp, download with our engine, merge with FFmpeg."""
-import json, os, shutil, subprocess, threading, time, hashlib
+import json, os, shutil, signal, subprocess, threading, time, hashlib
 from pathlib import Path
 import engine
-from tools import TOOLS, NOWIN
+from tools import TOOLS, NOWIN, tool
 
+GROUP = {"creationflags": NOWIN} if os.name == "nt" else {"start_new_session": True}
 _cache = {}
 _locks = {}
 
@@ -19,12 +20,12 @@ class Job:
             if os.name == "nt":  # also stops child processes
                 subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], creationflags=NOWIN)
             else:
-                p.kill()
+                os.killpg(p.pid, signal.SIGKILL)  # started with GROUP, so this is all of them
 
 
 def base_command():
-    return [str(TOOLS / "yt-dlp.exe"), "--encoding", "utf-8", "--ffmpeg-location", str(TOOLS),
-            "--js-runtimes", "deno:" + str(TOOLS / "deno.exe")]
+    return [str(tool("yt-dlp")), "--encoding", "utf-8", "--ffmpeg-location", str(TOOLS),
+            "--js-runtimes", "deno:" + str(tool("deno"))]
 
 
 def make_choices(data):
@@ -78,7 +79,7 @@ def _lookup(url, fresh):
     old = _cache.get(url)
     if old and not fresh and time.time() - old[0] < 600:
         return old[1], old[2]
-    if not (TOOLS / "yt-dlp.exe").exists():
+    if not tool("yt-dlp").exists():
         raise IOError("Video tools are not installed. Click Update Tools first.")
     run = subprocess.run(base_command() + ["-J", "--no-playlist", "--", url], capture_output=True,
                          stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace",
@@ -102,8 +103,8 @@ def pick(choices, choice_id):
 
 
 def run_ffmpeg(job, args):
-    job.proc = subprocess.Popen([str(TOOLS / "ffmpeg.exe"), "-y", "-loglevel", "error"] + args,
-                                stdin=subprocess.DEVNULL, creationflags=NOWIN)
+    job.proc = subprocess.Popen([str(tool("ffmpeg")), "-y", "-loglevel", "error"] + args,
+                                stdin=subprocess.DEVNULL, **GROUP)
     if job.proc.wait():
         if job.stop.is_set():
             raise engine.Stopped
@@ -166,7 +167,7 @@ def ytdlp_download(job, url, choice_id, folder, conns, kbps, playlist):
     job.info.clear()
     job.proc = subprocess.Popen(cmd + ["--", url], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
-                                creationflags=NOWIN)
+                                **GROUP)
     if job.stop.is_set():
         job.cancel()
     final, error = None, ""

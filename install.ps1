@@ -34,6 +34,14 @@ function Install-SDM {
         if ($run.ExitCode -ne 0) { throw "The installer stopped with code $($run.ExitCode)." }
 
         Write-Host 'SDM is installed.' -ForegroundColor Green
+        $xpi = Join-Path $env:LOCALAPPDATA 'Programs\SDM\sdm-firefox.xpi'
+        $firefox = 'HKCU:', 'HKLM:' | ForEach-Object {
+            (Get-ItemProperty "$_\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\firefox.exe" -ErrorAction SilentlyContinue).'(default)'
+        } | Where-Object { $_ } | Select-Object -First 1
+        if ($firefox -and (Test-Path $xpi)) {
+            Write-Host 'Click Add in Firefox to turn on the extension.'
+            Start-Process $firefox -ArgumentList "`"$xpi`""
+        }
         $guide = Join-Path $env:LOCALAPPDATA 'Programs\SDM\BROWSER-SETUP.html'
         if (Test-Path $guide) { Invoke-Item $guide }
     } catch {

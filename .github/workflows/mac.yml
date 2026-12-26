@@ -1,0 +1,67 @@
+name: Build SDM for Mac
+
+on:
+  push:
+    tags:
+      - 'v*'
+    branches:
+      - mac-version
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            cpu: arm64
+          - runner: macos-15-intel
+            cpu: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Build SDM.app
+        run: |
+          python -m pip install pyinstaller pillow certifi
+          python -m PyInstaller --noconfirm SDM-mac.spec
+          codesign --verify --deep --strict dist/SDM.app
+          file dist/SDM.app/Contents/MacOS/SDM
+
+      - name: Test the app
+        env:
+          SDM_SCREENSHOT: ${{ github.workspace }}/screenshot.png
+        run: dist/SDM.app/Contents/MacOS/SDM --self-test
+
+      - name: Upload the screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-${{ matrix.cpu }}
+          path: screenshot.png
+          if-no-files-found: ignore
+
+      - name: Make the .dmg
+        run: |
+          mkdir dmg
+          cp -R dist/SDM.app dmg/
+          cp -R extension "dmg/SDM Browser Extension"
+          cp MAC-INSTALL.txt "dmg/How to install.txt"
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname SDM -srcfolder dmg -format UDZO -ov "SDM-mac-${{ matrix.cpu }}.dmg"
+          hdiutil verify "SDM-mac-${{ matrix.cpu }}.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SDM-mac-${{ matrix.cpu }}
+          path: SDM-mac-${{ matrix.cpu }}.dmg
+          if-no-files-found: error

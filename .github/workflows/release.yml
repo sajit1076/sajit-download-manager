@@ -19,6 +19,7 @@ jobs:
   build:
     runs-on: windows-latest
     env:
+      HAS_AMO: ${{ secrets.AMO_KEY != '' && secrets.AMO_SECRET != '' }}
       SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
       PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG || 'sajit-download-manager' }}
       POLICY: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
@@ -47,6 +48,23 @@ jobs:
           python -m pip install pyinstaller pystray pillow || exit /b 1
           python make_version_info.py || exit /b 1
           python -m PyInstaller --noconfirm --version-file version_info.txt --windowed --onedir --name SDM --icon logo.ico --hidden-import pystray._win32 downloader.pyw || exit /b 1
+
+      - name: Get the signed Firefox extension
+        if: env.HAS_AMO == 'true'
+        env:
+          AMO_KEY: ${{ secrets.AMO_KEY }}
+          AMO_SECRET: ${{ secrets.AMO_SECRET }}
+        run: python firefox_sign.py
+
+      - name: Make the Edge Add-ons package
+        run: python make_store_extension.py
+
+      - name: Upload the Edge Add-ons package
+        uses: actions/upload-artifact@v4
+        with:
+          name: SDM-extension-store
+          path: Output/SDM-extension-store.zip
+          if-no-files-found: error
 
       # ---- unsigned build ----
       - name: Make unsigned installer

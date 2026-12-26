@@ -1,20 +1,42 @@
 """Downloads yt-dlp, FFmpeg and Deno into the tools folder."""
-import hashlib, shutil, subprocess, sys, time, urllib.request, zipfile
+import gzip, hashlib, os, platform, shutil, subprocess, sys, time, urllib.request, zipfile
 from pathlib import Path
 
 # the installed SDM.exe keeps its files next to itself
 APP = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
-TOOLS = APP / "tools"
+MAC = sys.platform == "darwin"
+DATA = APP  # settings, history and tools
+if MAC:
+    APP = Path(getattr(sys, "_MEIPASS", APP))  # the files inside SDM.app, which must not change
+    DATA = Path.home() / "Library" / "Application Support" / "SDM"
+    DATA.mkdir(parents=True, exist_ok=True)
+    import certifi  # Python on a Mac has no list of trusted certificates of its own
+    os.environ.setdefault("SSL_CERT_FILE", certifi.where())
+TOOLS = DATA / "tools"
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 YTDLP = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/"
 FFMPEG = ("https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/"
           "ffmpeg-master-latest-win64-gpl.zip")
 DENO = ("https://github.com/denoland/deno/releases/latest/download/"
         "deno-x86_64-pc-windows-msvc.zip")
+MAC_CPU = "arm64" if platform.machine() == "arm64" else "x64"
+MAC_DENO = ("https://github.com/denoland/deno/releases/latest/download/deno-"
+            + ("aarch64" if MAC_CPU == "arm64" else "x86_64") + "-apple-darwin.zip")
+MAC_FFMPEG = "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/"
+MAC_SHA256 = {
+    "ffmpeg-darwin-arm64.gz": "8923876afa8db5585022d7860ec7e589af192f441c56793971276d450ed3bbfa",
+    "ffmpeg-darwin-x64.gz": "929b375c1182d956c51f7ac25e0b2b0411fb01f6f407aa15c9758efeb4242106",
+    "ffprobe-darwin-arm64.gz": "d986a8ec7b030899fe66a8a288ed809a3543338705a3ce178cfb85869c5d80be",
+    "ffprobe-darwin-x64.gz": "d4da574d6e2e197bd259b47d69cf262df9e312af24ad960444f6d806d3d4c186"}
+
+
+def tool(name):
+    """Full path of yt-dlp, ffmpeg, ffprobe or deno."""
+    return TOOLS / (name + ("" if MAC else ".exe"))
 
 
 def ready():
-    return all((TOOLS / n).exists() for n in ("yt-dlp.exe", "ffmpeg.exe", "deno.exe"))
+    return all(tool(n).exists() for n in ("yt-dlp", "ffmpeg", "deno"))
 
 
 def fetch(url, dest, progress):
@@ -45,15 +67,18 @@ def install(report):
     TOOLS.mkdir(exist_ok=True)
     step = lambda label: lambda d, t, s: report(label, d, t, s)
     new, sums = TOOLS / "yt-dlp.new", TOOLS / "SHA256SUMS"
-    fetch(YTDLP + "yt-dlp.exe", new, step("File 1 of 3: yt-dlp"))
+    asset = "yt-dlp_macos" if MAC else "yt-dlp.exe"
+    fetch(YTDLP + asset, new, step("File 1 of 3: yt-dlp"))
     fetch(YTDLP + "SHA2-256SUMS", sums, lambda *a: None)
     want = next(line.split()[0] for line in sums.read_text().splitlines()
-                if line.split()[-1] == "yt-dlp.exe")
+                if line.split()[-1] == asset)
     if hashlib.sha256(new.read_bytes()).hexdigest() != want:
         new.unlink()
         raise IOError("yt-dlp checksum does not match, please try again")
-    new.replace(TOOLS / "yt-dlp.exe")
+    new.replace(tool("yt-dlp"))
     sums.unlink()
+    if MAC:
+        return install_mac(step)
     for label, url, names in (("File 2 of 3: FFmpeg", FFMPEG, {"ffmpeg.exe", "ffprobe.exe"}),
                               ("File 3 of 3: Deno", DENO, {"deno.exe"})):
         if all((TOOLS / n).exists() for n in names):
@@ -62,3 +87,26 @@ def install(report):
         fetch(url, archive, step(label))
         unzip_only(archive, names)
         archive.unlink()
+
+
+def install_mac(step):
+    tool("yt-dlp").chmod(0o755)
+    archive = TOOLS / "temp.download"
+    for name in ("ffmpeg", "ffprobe"):
+        if tool(name).exists():
+            continue
+        asset = f"{name}-darwin-{MAC_CPU}.gz"
+        fetch(MAC_FFMPEG + asset, archive, step(f"File 2 of 3: {name}"))
+        if hashlib.sha256(archive.read_bytes()).hexdigest() != MAC_SHA256[asset]:
+            archive.unlink()
+            raise IOError(f"{name} checksum does not match, please try again")
+        new = TOOLS / (name + ".new")
+        with gzip.open(archive) as src, open(new, "wb") as out:
+            shutil.copyfileobj(src, out)
+        new.chmod(0o755)
+        new.replace(tool(name))
+    if not tool("deno").exists():
+        fetch(MAC_DENO, archive, step("File 3 of 3: Deno"))
+        unzip_only(archive, {"deno"})
+        tool("deno").chmod(0o755)
+    archive.unlink(missing_ok=True)

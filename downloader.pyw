@@ -1,15 +1,15 @@
 """Sajit Download Manager (SDM), (c) 2026 Sajit Hasan - MIT License."""
-import json, os, queue, shutil, subprocess, sys, threading, time
+import json, os, queue, shutil, subprocess, sys, threading, time, webbrowser
 from pathlib import Path
 from urllib.parse import urlparse, unquote
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import bridge, engine, media, tools, dialogs, update, ui, tray
-from tools import APP, NOWIN
+from tools import APP, DATA, MAC, NOWIN
 
 FILE_EXT = {e for group in engine.CATEGORIES.values() for e in group.split()}
 CATEGORIES = list(engine.CATEGORIES) + ["Others"]
-SETTINGS = APP / "settings.json"
+SETTINGS = DATA / "settings.json"
 
 
 def is_direct_file(url):
@@ -67,9 +67,13 @@ class App(ui.MainWindow, tk.Tk):
         self.after(200, self.poll)
         self.after(3000, self.auto_check)
         self.tray = tray.start(self.ui, self.show_window, self.close)
+        if MAC:  # a click on the Dock icon, a sdm: link, and Command-Q
+            self.createcommand("::tk::mac::ReopenApplication", self.show_window)
+            self.createcommand("::tk::mac::LaunchURL", lambda *urls: self.show_window())
+            self.createcommand("::tk::mac::Quit", self.close)
         if "--minimized" in sys.argv:
             self.hide()
-        elif os.name == "nt" and not tools.ready():
+        elif (os.name == "nt" or MAC) and not tools.ready():
             self.after(500, self.update_tools)
 
     # ---- settings
@@ -356,6 +360,9 @@ class App(ui.MainWindow, tk.Tk):
         self.offer = dialogs.UpdateOffer(self, release, lambda: self.install_update(release))
 
     def install_update(self, release):
+        if MAC:  # the user drags the new SDM.app to Applications
+            webbrowser.open(update.page())
+            return
         if self.current or self.installing:
             messagebox.showinfo("Please wait", "Stop the running download first, "
                                 "then click Check for Update.")
@@ -449,7 +456,7 @@ class App(ui.MainWindow, tk.Tk):
     def hide(self):
         """The X button: keep running in the background for the browser."""
         self.save_settings()
-        if self.tray:
+        if self.tray or MAC:  # on a Mac the Dock icon brings it back
             self.withdraw()
         else:
             self.iconify()
@@ -480,6 +487,9 @@ def sharp_text():
 
 
 if __name__ == "__main__":
+    if "--self-test" in sys.argv:  # used by the Mac build on GitHub
+        import selftest
+        sys.exit(selftest.run(App))
     if bridge.show_running():  # already open in the background: just show it
         sys.exit()
     sharp_text()  # must run before the first window is created

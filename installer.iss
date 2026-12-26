@@ -2,6 +2,10 @@
 #define F FileOpen(SourcePath + "\version.txt")
 #define AppVer Trim(FileRead(F))
 #expr FileClose(F)
+; The extension ID from Edge Add-ons. While it is empty, Edge users add the extension by hand.
+#ifndef EdgeId
+#define EdgeId ""
+#endif
 
 [Setup]
 AppName=Sajit Download Manager
@@ -50,6 +54,10 @@ Name: "{userstartup}\SDM"; Filename: "{app}\SDM.exe"; Parameters: "--minimized";
 Root: HKCU; Subkey: "Software\Classes\sdm"; ValueType: string; ValueData: "URL:SDM"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\sdm"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKCU; Subkey: "Software\Classes\sdm\shell\open\command"; ValueType: string; ValueData: """{app}\SDM.exe"""
+#if EdgeId != ""
+; Edge gets the extension from its store and asks the user to turn it on
+Root: HKCU; Subkey: "Software\Microsoft\Edge\Extensions\{#EdgeId}"; ValueType: string; ValueName: "update_url"; ValueData: "https://edge.microsoft.com/extensionwebstorebase/v1/crx"; Flags: uninsdeletekey
+#endif
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM SDM.exe"; Flags: runhidden; RunOnceId: "StopSDM"
@@ -58,7 +66,7 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM SDM.exe"; Flags: runhidden; 
 Filename: "{app}\SDM.exe"; Flags: nowait; Check: WizardSilent
 Filename: "{app}\SDM.exe"; Description: "Run SDM"; Flags: postinstall nowait skipifsilent
 Filename: "{app}\BROWSER-SETUP.html"; Description: "How to enable the browser extension"; Flags: postinstall shellexec nowait skipifsilent
-Filename: "{reg:HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\firefox.exe,|firefox.exe}"; Parameters: """{app}\sdm-firefox.xpi"""; Description: "Add the Firefox extension"; Check: HasXpi; Flags: postinstall nowait skipifsilent shellexec
+Filename: "{code:Firefox}"; Parameters: """{app}\sdm-firefox.xpi"""; Description: "Add the Firefox extension"; Check: CanAddToFirefox; Flags: postinstall nowait skipifsilent
 
 [UninstallDelete]
 Type: files; Name: "{app}\history.json"
@@ -75,7 +83,17 @@ begin
   Result := '';
 end;
 
-function HasXpi: Boolean;
+function Firefox(Param: String): String;
+var
+  Key: String;
 begin
-  Result := FileExists(ExpandConstant('{app}\sdm-firefox.xpi'));
+  Key := 'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\firefox.exe';
+  if not RegQueryStringValue(HKCU, Key, '', Result) then
+    if not RegQueryStringValue(HKLM, Key, '', Result) then
+      Result := '';
+end;
+
+function CanAddToFirefox: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{app}\sdm-firefox.xpi')) and FileExists(Firefox(''));
 end;

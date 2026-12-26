@@ -1,9 +1,11 @@
 """Tray icon next to the clock, so SDM can keep running with its window closed."""
-from tools import APP
+from tools import APP, MAC
 
 
 def start(ui_queue, show, quit_app):
     """Return the icon, or None if it cannot be created (then the window only minimizes)."""
+    if MAC:  # SDM stays in the Dock instead
+        return None
     try:
         import pystray
         from PIL import Image

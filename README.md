@@ -4,24 +4,70 @@
 
 Copyright (c) 2026 Sajit Hasan
 
-Free, open source (MIT) download manager for Windows: up to 64 connections,
+Free, open source (MIT) download manager for Windows and Mac (beta): up to 64 connections,
 pause/resume, queue, scheduler, and video downloads through yt-dlp.
 
-## Install with one command
-Open PowerShell and paste:
+**Install:** [Windows](#install-on-windows) | [Mac (beta)](#install-on-mac-beta)
+
+## Install on Windows
+**Easy way:** open PowerShell (Start menu, type `PowerShell`), paste this and press Enter:
 
 ```powershell
 irm https://raw.githubusercontent.com/sajit1076/sajit-download-manager/main/install.ps1 | iex
 ```
 
 It downloads the latest `SDM-Setup.exe` from Releases, checks its SHA-256 (when GitHub provides it) and installs it.
+
+**By hand:**
+1. Download `SDM-Setup.exe` from the [Releases page](https://github.com/sajit1076/sajit-download-manager/releases/latest) and open it.
+2. If Windows shows "Windows protected your PC", click **More info > Run anyway**.
+3. Follow the steps. The first time, SDM downloads yt-dlp, FFmpeg and Deno.
+
 SDM is not code signed yet, so Smart App Control can still block it.
 
-## Run
-1. Double-click `START.bat` (or build the installer with `BUILD.bat`).
-2. The first time, SDM downloads yt-dlp, FFmpeg and Deno.
+**From the source code:** double-click `START.bat`.
 
-## Browser extension (Chrome, Edge, Brave)
+## Install on Mac (beta)
+> The Mac version is built and tested automatically on GitHub, but few people have used it yet.
+> Please report problems in [Issues](https://github.com/sajit1076/sajit-download-manager/issues).
+
+**1. Choose the right file.** Click the Apple menu > **About This Mac**:
+
+| It says | Download from the [Releases page](https://github.com/sajit1076/sajit-download-manager/releases/latest) |
+|---|---|
+| Chip: Apple M1, M2, M3 or newer | `SDM-mac-arm64.dmg` |
+| Processor: Intel | `SDM-mac-x64.dmg` |
+
+The Mac files are available from version 3.7.
+
+**2. Install.** Open the `.dmg` and drag **SDM** onto **Applications**.
+
+**3. Allow SDM (once per version).** SDM is not signed with an Apple certificate, so macOS stops it the first time:
+1. Open SDM from Applications. On the warning click **Done**, not **Move to Trash**.
+2. Open **System Settings > Privacy & Security** and scroll down to **Security**.
+3. Next to the message about SDM click **Open Anyway**, enter your Mac password and click **Open Anyway** again.
+
+**4. Wait for the first download.** SDM gets yt-dlp, FFmpeg and Deno, then says "All required files are ready."
+
+**5. Add the browser button (Chrome, Edge, Brave).**
+1. Drag the folder **SDM Browser Extension** from the `.dmg` to **Documents** and keep it there.
+2. Open `chrome://extensions` (Edge: `edge://extensions`, Brave: `brave://extensions`) and turn on **Developer mode**.
+3. Click **Load unpacked** and choose that folder.
+
+Good to know:
+- Closing the window only hides SDM. Click its Dock icon to see it again, or **SDM > Quit** to close it.
+- Start with the Mac: **System Settings > General > Login Items > + > SDM**.
+- Update: SDM opens the download page; drag the new version onto Applications again.
+- Remove: quit SDM, move it to the Trash and delete `~/Library/Application Support/SDM`.
+- Not in the Mac version yet: menu bar icon, turning the computer off after downloads, the Firefox add-on.
+
+## Browser extension on Windows
+- **Firefox:** setup opens Firefox, click **Add** (in releases that include the signed add-on).
+- **Edge:** once the extension is in Edge Add-ons, Edge asks to turn it on. Until then, add it by hand.
+  The Edge Add-ons version does nothing on YouTube.
+- **Chrome, Brave:** add it by hand.
+
+By hand:
 1. Open `chrome://extensions`, turn on **Developer mode**, **Load unpacked**, choose `extension`.
 2. Keep SDM open. On a video, click **Download this video** and pick a quality.
 3. File downloads open the **Download File Info** dialog.
@@ -34,14 +80,20 @@ DRM protected videos are not supported.
 Upload this repository to GitHub, open **Actions > Build Sajit Download Manager > Run workflow**,
 then download the `SDM-Setup` artifact (`SDM-Setup-signed` once signing is set up). Attach it to a Release to share it.
 
+Mac: run **Actions > Build SDM for Mac** and attach both `.dmg` files to the same Release.
+
 Firefox: add repository secrets `AMO_KEY` and `AMO_SECRET` (from addons.mozilla.org)
 so the build can get the extension signed. Without them the installer has no Firefox add-on.
+Raise the version in `extension-firefox/manifest.json` whenever that extension changes.
+
+Edge: upload `SDM-extension-store.zip` (a workflow artifact) to Edge Add-ons, then put the
+extension ID in `EdgeId` in `installer.iss`.
 
 ## Publishing an update
 1. Put `username/repository` in `repo.txt` (once; the repository must be public).
 2. Raise the number in `version.txt` (for example 3.2).
 3. Push the source to GitHub and run the workflow (`BUILD.bat` makes an unsigned test build).
-4. On GitHub: **Releases > Draft a new release**, tag `v3.2`, attach `SDM-Setup.exe` from the workflow, publish.
+4. On GitHub: **Releases > Draft a new release**, tag `v3.2`, attach `SDM-Setup.exe` and both Mac `.dmg` files from the workflows, publish.
 
 Installed copies show **Update available** within 6 hours or at the next start.
 

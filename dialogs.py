@@ -3,12 +3,15 @@ import os, subprocess, time
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog
+from tools import MAC
 
 WIDTH, GREEN, BLUE, RED, GREY = 560, "#2e9e44", "#1e73d8", "#d93025", "#dddddd"
 
 
 def px(widget, n):
     """Scale a pixel size to the screen's DPI."""
+    if MAC:  # the Mac scales everything itself
+        return n
     try:
         return int(n * float(widget.winfo_fpixels("1i")) / 96)
     except (TypeError, ValueError):
@@ -29,6 +32,8 @@ def clock(seconds):
 def open_file(path):
     if os.name == "nt":
         os.startfile(path)
+    elif MAC:
+        subprocess.Popen(["open", str(path)])
 
 
 def open_with(path):
@@ -39,6 +44,8 @@ def open_with(path):
 def open_folder(path):
     if os.name == "nt":
         subprocess.Popen(f'explorer /select,"{path}"')
+    elif MAC:
+        subprocess.Popen(["open", "-R", str(path)])
 
 
 def front(window):
@@ -175,8 +182,9 @@ class Progress(tk.Toplevel):
         tabs.add(done, text="Options on completion")
         ttk.Checkbutton(done, text="Show download complete dialog",
                         variable=app.show_complete, command=app.save_settings).pack(anchor="w")
-        ttk.Checkbutton(done, text="Turn off computer when all downloads finish",
-                        variable=app.shutdown).pack(anchor="w")
+        if not MAC:
+            ttk.Checkbutton(done, text="Turn off computer when all downloads finish",
+                            variable=app.shutdown).pack(anchor="w")
 
         self.total = tk.Canvas(self, width=self.width, height=px(self, 18), bg=GREY, highlightthickness=0)
         self.total.pack(padx=8, pady=8)
@@ -290,6 +298,8 @@ class Complete(tk.Toplevel):
         buttons.pack(pady=10)
         for text, command in (("Open", lambda: open_file(path)), ("Open with...", lambda: open_with(path)),
                               ("Open folder", lambda: open_folder(path)), ("Close", None)):
+            if MAC and command and text == "Open with...":
+                continue  # Finder has it in the right-click menu
             ttk.Button(buttons, text=text,
                        command=lambda c=command: (c and c(), self.destroy())).pack(side="left", padx=4)
         hide = tk.BooleanVar()
@@ -314,7 +324,7 @@ class UpdateOffer(tk.Toplevel):
             ttk.Label(box, text=release["notes"][:600], wraplength=px(self, 420)).pack(anchor="w", pady=8)
         buttons = ttk.Frame(box)
         buttons.pack(pady=(10, 0))
-        ttk.Button(buttons, text="Install Now",
+        ttk.Button(buttons, text="Open download page" if MAC else "Install Now",
                    command=lambda: (self.destroy(), install())).pack(side="left", padx=8)
         ttk.Button(buttons, text="Later", command=self.destroy).pack(side="left", padx=8)
         front(self)

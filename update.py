@@ -1,9 +1,10 @@
-"""Checks GitHub Releases for a newer SDM-Setup.exe."""
+"""Checks GitHub Releases for a newer version."""
 import hashlib, json, re, subprocess, tempfile
 import urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 import tools
 
+SETUP = f"SDM-mac-{tools.MAC_CPU}.dmg" if tools.MAC else "SDM-Setup.exe"
 API = "https://api.github.com/repos/{}/releases/latest"
 
 
@@ -29,6 +30,10 @@ def open_url(url):
     return urllib.request.urlopen(req, timeout=20)
 
 
+def page():
+    return f"https://github.com/{read('repo.txt')}/releases/latest"
+
+
 def from_website(repo):
     """The API allows few requests per IP address, the normal web page does not count.
 
@@ -39,9 +44,14 @@ def from_website(repo):
     if "/releases/tag/" not in final:
         raise IOError("no release has been published yet")
     tag = final.rsplit("/releases/tag/", 1)[1]
-    url = f"https://github.com/{repo}/releases/download/{tag}/SDM-Setup.exe"
+    url = f"https://github.com/{repo}/releases/download/{tag}/{SETUP}"
+    if tools.MAC:
+        try:
+            open_url(url).close()
+        except urllib.error.HTTPError:  # this release has no Mac version
+            return {"tag_name": urllib.parse.unquote(tag), "body": "", "assets": []}
     return {"tag_name": urllib.parse.unquote(tag), "body": "",
-            "assets": [{"name": "SDM-Setup.exe", "browser_download_url": url}]}
+            "assets": [{"name": SETUP, "browser_download_url": url}]}
 
 
 def check():
@@ -57,14 +67,14 @@ def check():
     if number(release["tag_name"]) <= number(read("version.txt")):
         return None
     for asset in release["assets"]:
-        if asset["name"] == "SDM-Setup.exe":
+        if asset["name"] == SETUP:
             return dict(version=release["tag_name"].lstrip("v"), url=asset["browser_download_url"],
                         digest=asset.get("digest") or "", notes=release.get("body") or "")
     return None
 
 
 def download(release, progress):
-    path = Path(tempfile.mkdtemp(prefix="sdm-update-")) / "SDM-Setup.exe"
+    path = Path(tempfile.mkdtemp(prefix="sdm-update-")) / SETUP
     tools.fetch(release["url"], path, progress)
     if release["digest"].startswith("sha256:"):
         if hashlib.sha256(path.read_bytes()).hexdigest() != release["digest"][7:]:

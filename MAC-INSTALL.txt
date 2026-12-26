@@ -1,0 +1,24 @@
+How to install Sajit Download Manager (SDM) on a Mac  -  beta
+
+1. Drag SDM onto the Applications folder in this window.
+2. Open Applications and double-click SDM.
+   macOS says it cannot verify SDM, because SDM is not signed with an Apple
+   certificate. Click Done (not Move to Trash).
+3. Open System Settings > Privacy & Security and scroll down to Security.
+   Next to the message about SDM click Open Anyway, enter your Mac password,
+   then click Open Anyway again. This is needed only once per version.
+4. The first time, SDM downloads yt-dlp, FFmpeg and Deno. Wait until it says
+   "All required files are ready."
+
+Browser button (Chrome, Edge, Brave)
+1. Drag the folder "SDM Browser Extension" from this window to your Documents
+   folder and keep it there.
+2. Type chrome://extensions in the address bar (Edge: edge://extensions,
+   Brave: brave://extensions) and turn on Developer mode.
+3. Click Load unpacked and choose that folder in Documents.
+4. Keep SDM open while you browse. Closing its window only hides it: click the
+   SDM icon in the Dock to see it again. SDM > Quit really closes it.
+
+Start SDM with the Mac: System Settings > General > Login Items > + > SDM.
+Remove SDM: quit it, move SDM in Applications to the Trash, and delete the
+folder ~/Library/Application Support/SDM (Finder > Go > Go to Folder).

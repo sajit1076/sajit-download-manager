@@ -4,10 +4,10 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import dialogs, engine, update
-from tools import APP
+from tools import APP, DATA, MAC
 
 CONTACT = "https://t.me/sajit_hasan"
-HISTORY = APP / "history.json"
+HISTORY = DATA / "history.json"
 KEEP = ("url", "direct", "name", "folder", "choice", "state", "playlist", "size", "path",
         "status", "added", "category")
 GROUPS = ["All Downloads"] + list(engine.CATEGORIES) + ["Others", "Unfinished", "Finished"]
@@ -91,6 +91,10 @@ class MainWindow:
             else:
                 self.popup.add_separator()
         self.table.bind("<Button-3>", self.right_click)
+        if MAC:  # the right button is number 2 there, and Control-click means the same
+            self.table.bind("<Button-2>", self.right_click)
+            self.table.bind("<Control-Button-1>", self.right_click)
+            self.table.bind("<BackSpace>", lambda e: self.remove())
         self.table.bind("<Double-1>", lambda e: self.open_selected())
         self.table.bind("<Delete>", lambda e: self.remove())
 
@@ -241,6 +245,8 @@ class MainWindow:
                                            ("Watch clipboard for links", self.clip),
                                            ("Turn off PC when downloads finish", self.shutdown),
                                            ("Dark theme", self.dark)), 5):
+            if MAC and var is self.shutdown:
+                continue
             ttk.Checkbutton(box, text=text, variable=var, command=self.theme).grid(
                 row=row, column=1, sticky="w")
 
