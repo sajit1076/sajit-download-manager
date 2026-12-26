@@ -7,6 +7,16 @@ Copyright (c) 2026 Sajit Hasan
 Free, open source (MIT) download manager for Windows: up to 64 connections,
 pause/resume, queue, scheduler, and video downloads through yt-dlp.
 
+## Install with one command
+Open PowerShell and paste:
+
+```powershell
+irm https://raw.githubusercontent.com/sajit1076/sajit-download-manager/main/install.ps1 | iex
+```
+
+It downloads the latest `SDM-Setup.exe` from Releases, checks its SHA-256 (when GitHub provides it) and installs it.
+SDM is not code signed yet, so Smart App Control can still block it.
+
 ## Run
 1. Double-click `START.bat` (or build the installer with `BUILD.bat`).
 2. The first time, SDM downloads yt-dlp, FFmpeg and Deno.
