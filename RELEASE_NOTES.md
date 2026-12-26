@@ -11,4 +11,5 @@ After the update in Chrome, Edge, Brave: open the extensions page and click the 
 - Mac: fixes for dark mode and the local network question
 
 Files: Windows SDM-Setup.exe, Mac M1 or newer SDM-mac-arm64.dmg, Mac Intel SDM-mac-x64.dmg
+The Mac files are added here as soon as their own test has passed.
 SDM is not code signed yet, so Windows or macOS can show a warning and Smart App Control can block it.

@@ -1,6 +1,8 @@
 name: Publish a release
 
-# Push a tag such as v3.7: Windows and Mac are built and tested, then the release is published.
+# Push a tag such as v3.8. Windows does not wait for the Mac, a free Mac can take long to get:
+# - the release is published with SDM-Setup.exe as soon as Windows is built and tested
+# - the .dmg files are added to it as soon as they are built and tested
 on:
   push:
     tags:
@@ -15,11 +17,8 @@ jobs:
     uses: ./.github/workflows/release.yml
     secrets: inherit
 
-  mac:
-    uses: ./.github/workflows/mac.yml
-
   publish:
-    needs: [windows, mac]
+    needs: windows
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -28,7 +27,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: SDM-*
+          pattern: SDM-Setup*
           path: files
           merge-multiple: true
 
@@ -39,4 +38,31 @@ jobs:
           ls -l files
           gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
             --title "Sajit Download Manager ${GITHUB_REF_NAME#v}" --notes-file RELEASE_NOTES.md \
-            files/SDM-Setup.exe files/SDM-mac-arm64.dmg files/SDM-mac-x64.dmg
+            files/SDM-Setup.exe
+
+  mac:
+    uses: ./.github/workflows/mac.yml
+
+  mac-user:
+    needs: mac
+    uses: ./.github/workflows/mac-user.yml
+
+  publish-mac:
+    needs: [publish, mac-user]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: SDM-mac-*
+          path: files
+          merge-multiple: true
+
+      - name: Add the Mac files to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l files
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
+            files/SDM-mac-arm64.dmg files/SDM-mac-x64.dmg

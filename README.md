@@ -42,7 +42,8 @@ SDM is not code signed yet, so Smart App Control can still block it.
 | Chip: Apple M1, M2, M3 or newer | `SDM-mac-arm64.dmg` |
 | Processor: Intel | `SDM-mac-x64.dmg` |
 
-The Mac files are available from version 3.7.
+The Mac files are available from version 3.7. They are added to a new release after their own test, so for a short time
+the newest release can be without them: then take the Mac file of the release before it.
 
 **2. Install.** Open the `.dmg` and drag **SDM** onto **Applications**.
 
@@ -89,7 +90,8 @@ DRM protected videos are not supported.
 Upload this repository to GitHub, open **Actions > Build Sajit Download Manager > Run workflow**,
 then download the `SDM-Setup` artifact (`SDM-Setup-signed` once signing is set up). Attach it to a Release to share it.
 
-Mac: run **Actions > Build SDM for Mac** and attach both `.dmg` files to the same Release.
+Release: push a tag such as `v3.8` (the same number as in `version.txt`). `SDM-Setup.exe` is published when its tests pass,
+and both `.dmg` files are added when the Mac tests pass.
 
 Firefox: add repository secrets `AMO_KEY` and `AMO_SECRET` (from addons.mozilla.org)
 so the build can get the extension signed. Without them the installer has no Firefox add-on.
