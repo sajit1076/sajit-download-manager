@@ -35,18 +35,13 @@ so the build can get the extension signed. Without them the installer has no Fir
 
 Installed copies show **Update available** within 6 hours or at the next start.
 
-## Code Signing Policy
+## Code signing
 
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+SDM is not code signed yet, so Windows may show a warning or block it.
+Download it only from the [Releases page](https://github.com/sajit1076/sajit-download-manager/releases).
 
-Releases up to 3.6 are not signed yet.
+## Privacy Policy
 
-### Team Roles
-- **Author & Maintainer:** [@sajit1076](https://github.com/sajit1076)
-- **Committers & Reviewers:** [@sajit1076](https://github.com/sajit1076)
-- **Approvers:** [@sajit1076](https://github.com/sajit1076)
-
-### Privacy Policy
 Sajit Download Manager does not collect, store, or transmit any personal data, usage analytics, or telemetry. This program will not transfer any information to other networked systems unless specifically requested by the user (downloading user-specified URLs), or required for its documented functionality (downloading `yt-dlp`, `FFmpeg`, and `Deno` on first run, and checking GitHub Releases for application updates).
 
 ## License
