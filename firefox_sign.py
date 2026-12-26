@@ -29,7 +29,8 @@ def get(url, key, secret):
 def same_code(xpi):
     with zipfile.ZipFile(xpi) as z:
         clean = lambda data: data.replace(b"\r\n", b"\n")
-        return all(clean(z.read(f.name)) == clean(f.read_bytes()) for f in SOURCE.glob("*.js"))
+        return all(clean(z.read(f.name)) == clean(f.read_bytes()) for f in SOURCE.iterdir()
+                   if f.suffix in (".js", ".html", ".css"))
 
 
 def main():

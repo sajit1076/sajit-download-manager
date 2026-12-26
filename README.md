@@ -4,8 +4,12 @@
 
 Copyright (c) 2026 Sajit Hasan
 
-Free, open source (MIT) download manager for Windows and Mac (beta): up to 64 connections,
-pause/resume, queue, scheduler, and video downloads through yt-dlp.
+Free, open source (MIT) download manager for Windows and Mac (beta).
+
+- Up to 64 connections per file, several downloads at the same time, pause and resume, queue and scheduler
+- Tries again by itself, and goes on with a new link when the old one has expired
+- Videos through yt-dlp, with quality choice, MP3 and subtitles
+- Browser button on videos, many links at once, and (if you turn it on) files that need a login
 
 **Install:** [Windows](#install-on-windows) | [Mac (beta)](#install-on-mac-beta)
 
@@ -69,8 +73,13 @@ Good to know:
 
 By hand:
 1. Open `chrome://extensions`, turn on **Developer mode**, **Load unpacked**, choose `extension`.
-2. Keep SDM open. On a video, click **Download this video** and pick a quality.
+2. Point at a video and click **Download video** for the best quality, or the arrow for all qualities.
 3. File downloads open the **Download File Info** dialog.
+4. After an update of SDM, click the reload arrow on the SDM extension once.
+
+**Login files and hidden videos (off until you turn it on):** click the SDM button in the browser's toolbar >
+**Turn on**. SDM then gets the cookies of the site you download from. They go only to SDM on your computer, are never
+saved in its list, and are used only for that download. In Chrome, Edge and Brave this also lets the browser start SDM.
 
 ## Use responsibly
 Download only your own content or content you have permission to save.

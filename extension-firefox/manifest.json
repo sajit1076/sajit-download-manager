@@ -1,11 +1,13 @@
 {
   "manifest_version": 2,
   "name": "Sajit Download Manager (SDM)",
-  "version": "2.2",
+  "version": "3.0",
   "description": "Send downloads to the SDM app",
   "permissions": [
     "downloads",
     "contextMenus",
+    "storage",
+    "nativeMessaging",
     "http://127.0.0.1/*"
   ],
   "background": {
@@ -31,12 +33,13 @@
     "128": "icons/128.png"
   },
   "browser_action": {
-    "default_title": "Download this page with SDM",
+    "default_title": "Sajit Download Manager",
     "default_icon": {
       "16": "icons/16.png",
       "48": "icons/48.png",
       "128": "icons/128.png"
-    }
+    },
+    "default_popup": "popup.html"
   },
   "browser_specific_settings": {
     "gecko": {
@@ -48,5 +51,10 @@
         ]
       }
     }
-  }
+  },
+  "optional_permissions": [
+    "cookies",
+    "webRequest",
+    "<all_urls>"
+  ]
 }

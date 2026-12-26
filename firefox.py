@@ -1,5 +1,5 @@
 """Firefox: finds it, and hands it the signed SDM extension (Firefox then asks "Add?")."""
-import os, subprocess
+import json, os, subprocess, zipfile
 from pathlib import Path
 from tools import APP
 
@@ -23,10 +23,19 @@ def program():
     return None
 
 
-def added():
-    """Is the extension already in a Firefox profile?"""
+def version(xpi=None):
+    """The version of an extension file, "" if it cannot be read."""
+    try:
+        with zipfile.ZipFile(xpi or XPI) as z:
+            return str(json.loads(z.read("manifest.json"))["version"])
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+        return ""
+
+
+def added(old=False):
+    """Is this version of the extension in a Firefox profile? old: any version."""
     profiles = Path(os.environ.get("APPDATA", "")) / "Mozilla" / "Firefox" / "Profiles"
-    return any(profiles.glob(f"*/extensions/{ID}.xpi"))
+    return any(old or version(file) == version() for file in profiles.glob(f"*/extensions/{ID}.xpi"))
 
 
 def add():

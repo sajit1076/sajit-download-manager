@@ -1,5 +1,5 @@
 """Video pages: list qualities with yt-dlp, download with our engine, merge with FFmpeg."""
-import json, os, shutil, signal, subprocess, threading, time, hashlib
+import contextlib, hashlib, json, os, re, shutil, signal, subprocess, tempfile, threading, time
 from pathlib import Path
 import engine
 from tools import TOOLS, NOWIN, tool
@@ -10,8 +10,29 @@ _locks = {}
 
 
 class Job:
-    def __init__(self):
+    def __init__(self, limiter=None):
         self.stop, self.proc, self.info = threading.Event(), None, {}
+        self.whole = limiter  # the limit for all downloads together
+        self.now, self.last, self.speed = {}, None, 0.0  # filled by measure()
+
+    def measure(self):
+        """Bytes, speed and time left, for the list and the progress window."""
+        info, now = self.info, time.monotonic()
+        if self.last and now - self.last[0] < 0.4:
+            return self.now
+        stream = info.get("stream", info)
+        size, piece = stream.get("size", 0), stream.get("piece", 0)
+        done, active = set(stream.get("done", ())), dict(stream.get("active", {}))
+        length = lambda i: min(piece, size - i * piece)
+        got = info.get("base", 0) + sum(length(i) for i in done) + sum(a[1] for a in active.values())
+        got, total = info.get("got", got), info.get("total") or size
+        if self.last:
+            self.speed = 0.7 * self.speed + 0.3 * max(0, got - self.last[1]) / (now - self.last[0])
+        self.last = (now, got)
+        self.now = dict(got=got, total=total, size=size, piece=piece, done=done, active=active, speed=self.speed,
+                        percent=min(100.0, got * 100 / total) if total else 0.0,
+                        left=(total - got) / self.speed if total > got and self.speed > 1 else None)
+        return self.now
 
     def cancel(self):
         self.stop.set()
@@ -26,6 +47,40 @@ class Job:
 def base_command():
     return [str(tool("yt-dlp")), "--encoding", "utf-8", "--ffmpeg-location", str(TOOLS),
             "--js-runtimes", "deno:" + str(tool("deno"))]
+
+
+@contextlib.contextmanager
+def login(auth, stream=False, cookies=True):
+    """yt-dlp options with the browser's cookies, which are in a file only while yt-dlp runs."""
+    options, file = [], None
+    if stream:  # a stream address works only as if it came from its page
+        for name, value in engine.browser_headers(auth).items():
+            options += ["--add-headers", f"{name}:{value}"]
+    jar = engine.cookie_jar(auth["cookies"]) if auth and cookies else None
+    try:
+        if jar is not None:
+            handle, file = tempfile.mkstemp(prefix="sdm-", suffix=".txt")
+            os.close(handle)
+            jar.save(file, ignore_discard=True, ignore_expires=True)
+            options += ["--cookies", file]
+        yield options
+    finally:
+        if file:
+            Path(file).unlink(missing_ok=True)
+
+
+def make_subtitles(data):
+    """[(code, label)]: the real ones, and automatic ones in the video's language, English and Bangla."""
+    names = {"en": "English", "bn": "Bangla", "hi": "Hindi", "ar": "Arabic", "es": "Spanish", "ur": "Urdu"}
+    real = [c for c in data.get("subtitles") or {} if c != "live_chat"]
+    label = lambda code, group: next((s["name"] for s in group.get(code) or () if s.get("name")),
+                                     names.get(code.split("-")[0], code))
+    found = [(c, label(c, data["subtitles"])) for c in real]
+    auto = data.get("automatic_captions") or {}
+    for code in auto:
+        if (code.endswith("-orig") or code in ("en", "bn")) and code not in real:
+            found.append((code, label(code, auto) + " (automatic)"))
+    return found
 
 
 def make_choices(data):
@@ -54,42 +109,67 @@ def make_choices(data):
         if str(video.get("vcodec")).startswith(("av01", "vp")):
             fps += " (needs VLC or PotPlayer)"
         choices.append({"id": f"v{height}", "kind": "video", "height": height, "video": video,
-                        "audio": sound, "size": total, "label": f"MP4 video, {height}p{fps}"})
+                        "audio": sound, "size": total, "label": f"MP4 video, {height}p{fps}",
+                        "short": f"{height}p", "plays": "needs VLC" not in fps})
     if audio:
         for kind, label in (("audio", f"Audio only ({audio.get('ext', 'm4a')})"),
                             ("mp3", "Audio only (MP3)")):
             choices.append({"id": kind, "kind": kind, "height": 0, "video": None, "audio": audio,
-                            "size": size(audio), "label": label})
+                            "size": size(audio), "label": label, "short": "audio"})
     if not choices:
         choices.append({"id": "best", "kind": "video", "height": 0, "video": None,
-                        "audio": None, "size": 0, "label": "Best available"})
+                        "audio": None, "size": 0, "label": "Best available", "short": ""})
     for c in choices:
         if c["size"]:
             c["label"] += f"  -  {c['size'] / 1048576:.1f} MB"
     return choices
 
 
-def lookup(url, fresh=False):
+def best(choices):
+    """The highest quality that plays everywhere."""
+    videos = [c for c in choices if c["kind"] == "video"]
+    return next((c for c in videos if c.get("plays", True)), (videos or choices)[0])
+
+
+def lookup(url, auth=None, stream=False, fresh=False):
+    """Return (title, choices). First without the browser's cookies: most videos need no login."""
     with _locks.setdefault(url, threading.Lock()):
-        return _lookup(url, fresh)
+        try:
+            return _lookup(url, auth, stream, False, fresh)
+        except IOError:
+            if not (auth and auth.get("cookies")) or not tool("yt-dlp").exists():
+                raise
+            return _lookup(url, auth, stream, True, True)
 
 
-def _lookup(url, fresh):
-    """Return (title, choices). Results are kept for 10 minutes."""
+def subtitles(url):
+    """The subtitles found by the last lookup."""
+    old = _cache.get(url)
+    return old[3] if old else []
+
+
+def _lookup(url, auth, stream, cookies, fresh):
+    """Results are kept for 10 minutes."""
     old = _cache.get(url)
     if old and not fresh and time.time() - old[0] < 600:
         return old[1], old[2]
     if not tool("yt-dlp").exists():
         raise IOError("Video tools are not installed. Click Update Tools first.")
-    run = subprocess.run(base_command() + ["-J", "--no-playlist", "--", url], capture_output=True,
-                         stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace",
-                         timeout=90, creationflags=NOWIN)
+    with login(auth, stream, cookies) as options:
+        try:
+            run = subprocess.run(base_command() + options + ["-J", "--no-playlist", "--", url],
+                                 capture_output=True, stdin=subprocess.DEVNULL, encoding="utf-8",
+                                 errors="replace", timeout=90, creationflags=NOWIN)
+        except subprocess.TimeoutExpired:
+            raise IOError("Reading this video timed out") from None
     if run.returncode:
         errors = [l for l in run.stderr.splitlines() if l.startswith("ERROR")]
         raise IOError(errors[-1] if errors else "Could not read this video")
     data = json.loads(run.stdout)
     title, choices = data.get("title") or "video", make_choices(data)
-    _cache[url] = (time.time(), title, choices)
+    for c in choices:
+        c["login"] = cookies  # the download needs the cookies too
+    _cache[url] = (time.time(), title, choices, make_subtitles(data))
     return title, choices
 
 
@@ -115,20 +195,21 @@ def temp_dir(url, choice_id, folder):
     return Path(folder) / (".sdm_" + hashlib.sha1((url + choice_id).encode()).hexdigest()[:10])
 
 
-def engine_download(job, url, choice, title, folder, conns, kbps):
+def engine_download(job, url, choice, title, folder, conns, kbps, auth=None):
     streams = [f for f in (choice["video"], choice["audio"]) if f]
     if not streams or any(f.get("protocol") not in ("http", "https") for f in streams):
         raise IOError("this video has no direct link")
     temp = temp_dir(url, choice["id"], folder)
     job.info.update(total=sum(f.get("filesize") or f.get("filesize_approx") or 0
                               for f in streams), base=0, resume=True)
-    limiter, files = engine.Limiter(kbps), []
+    limiter, files = engine.Limiter(0, job.whole), []
+    jar = engine.cookie_jar(auth["cookies"]) if auth and choice.get("login") else None
     for f in streams:
         part = {"limiter": limiter}
         job.info.update(stream=part, limiter=limiter)
         files.append(engine.download(
             f["url"], temp, min(conns, 8), stop=job.stop, sort=False, info=part,
-            headers=f.get("http_headers"), filename=f"{f['format_id']}.{f['ext']}",
+            headers=f.get("http_headers"), jar=jar, filename=f"{f['format_id']}.{f['ext']}",
             key=f"{url}#{f['format_id']}") if not (temp / f"{f['format_id']}.{f['ext']}").exists()
             else temp / f"{f['format_id']}.{f['ext']}")
         job.info["base"] += files[-1].stat().st_size
@@ -148,7 +229,8 @@ def engine_download(job, url, choice, title, folder, conns, kbps):
     return final
 
 
-def ytdlp_download(job, url, choice_id, folder, conns, kbps, playlist):
+def ytdlp_download(job, url, choice_id, folder, conns, kbps, playlist, auth=None, stream=False,
+                   cookies=False, title=""):
     if choice_id in ("audio", "mp3"):
         select = ["-f", "ba/b", "-x"] + (["--audio-format", "mp3"] if choice_id == "mp3" else [])
     else:
@@ -161,11 +243,28 @@ def ytdlp_download(job, url, choice_id, folder, conns, kbps, playlist):
         "--progress-template",
         "download:SDM|%(progress.downloaded_bytes)s|%(progress.total_bytes,progress.total_bytes_estimate)s",
         "--print", "after_move:FILE|%(filepath)s",
-        "-P", str(folder), "-o", "%(title).150s.%(ext)s"]
+        "-P", str(folder), "-o", output_name(folder, title)]
     if kbps:
         cmd += ["--limit-rate", f"{kbps}K"]
     job.info.clear()
-    job.proc = subprocess.Popen(cmd + ["--", url], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    with login(auth, stream, cookies) as options:
+        return run_ytdlp(job, cmd + options + ["--", url])
+
+
+def output_name(folder, title):
+    """The video's own title, or the page's title for a stream (which is often called "master")."""
+    if not title:
+        return "%(title).150s.%(ext)s"
+    stem = name = engine.safe_name(title + ".x")[:-2]
+    n = 1
+    while any(p.stem == name for p in Path(folder).glob("*")):
+        name = f"{stem} ({n})"
+        n += 1
+    return name.replace("%", "%%") + ".%(ext)s"
+
+
+def run_ytdlp(job, cmd):
+    job.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
                                 **GROUP)
     if job.stop.is_set():
@@ -190,23 +289,52 @@ def ytdlp_download(job, url, choice_id, folder, conns, kbps, playlist):
     return final
 
 
-def download(job, url, choice_id, folder, conns, kbps, playlist=False):
+def save_subtitles(url, code, final, auth=None):
+    """Puts name.<language>.srt next to the video; players find it by its name."""
+    before = set(final.parent.glob("*.srt"))
+    with login(auth) as options:
+        subprocess.run(base_command() + options + [
+            "--no-playlist", "--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", re.escape(code),
+            "--convert-subs", "srt", "-P", str(final.parent), "-o", final.stem.replace("%", "%%") + ".%(ext)s",
+            "--", url], stdin=subprocess.DEVNULL, capture_output=True, timeout=120, creationflags=NOWIN)
+    return bool(set(final.parent.glob("*.srt")) - before)
+
+
+def download(job, url, choice_id, folder, conns, kbps, playlist=False, auth=None, stream=False, title="", subs=""):
+    final = video(job, url, choice_id, folder, conns, kbps, playlist, auth, stream, title)
+    if subs and not playlist:
+        job.info["status"] = "Getting subtitles..."
+        try:
+            if not save_subtitles(url, subs, final, auth):
+                job.info["note"] = "Complete, no subtitles"
+        except (OSError, subprocess.SubprocessError):
+            job.info["note"] = "Complete, no subtitles"
+    return final
+
+
+def video(job, url, choice_id, folder, conns, kbps, playlist, auth, stream, name):
     Path(folder).mkdir(parents=True, exist_ok=True)
+    cookies = False
     if not playlist:
         job.info["status"] = "Getting video information..."
-        title, choices = lookup(url)
+        title, choices = lookup(url, auth, stream)
+        title = name or title
+        job.info["title"] = title
         if job.stop.is_set():
             raise engine.Stopped
         choice = pick(choices, choice_id)
+        cookies = choice["login"]
         job.info.pop("status")
         try:
-            return engine_download(job, url, choice, title, folder, conns, kbps)
+            return engine_download(job, url, choice, title, folder, conns, kbps, auth)
         except engine.Stopped:
             raise
-        except Exception:
+        except Exception as e:
             if job.stop.is_set():
                 raise engine.Stopped
+            if engine.temporary(e):
+                raise  # keep the finished parts, SDM tries again later
             _cache.pop(url, None)
             shutil.rmtree(temp_dir(url, choice["id"], folder), ignore_errors=True)
             choice_id = choice["id"]
-    return ytdlp_download(job, url, choice_id, folder, conns, kbps, playlist)
+    return ytdlp_download(job, url, choice_id, folder, conns, kbps, playlist, auth, stream, cookies, name)

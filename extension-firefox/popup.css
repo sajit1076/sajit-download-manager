@@ -1,0 +1,16 @@
+:root { color-scheme: light dark; }
+body { width: 310px; margin: 0; padding: 14px; font: 13px/1.4 "Segoe UI", system-ui, sans-serif; }
+[hidden] { display: none !important; }
+header { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
+header img { width: 36px; height: 36px; border-radius: 8px; }
+header b, header span { display: block; }
+header span { opacity: .75; }
+button { width: 100%; padding: 9px; border: 1px solid #8886; border-radius: 8px; font: inherit; cursor: pointer; margin-bottom: 8px; }
+button.main, #on, #start { background: #1e73d8; border-color: #1e73d8; color: #fff; font-weight: 600; }
+button:hover { filter: brightness(1.1); }
+button:focus-visible { outline: 2px solid #1e73d8; outline-offset: 2px; }
+h2 { font-size: 13px; margin: 12px 0 4px; }
+p { margin: 4px 0 8px; }
+#note:empty { display: none; }
+#list button { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 4px; }
+label { display: block; padding: 8px 0; border-top: 1px solid #8884; border-bottom: 1px solid #8884; margin-top: 8px; cursor: pointer; }

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>SDM</title>
+<link rel="stylesheet" href="popup.css">
+<header><img src="icons/48.png" alt=""><div><b>Sajit Download Manager</b><span id="status">Looking for SDM...</span></div></header>
+<button id="start" hidden>Start SDM</button>
+<button id="page" class="main">Download the video on this page</button>
+<p id="note" role="status"></p>
+<section id="found" hidden><h2>Found on this page</h2><div id="list"></div></section>
+<label><input type="checkbox" id="capture"> Take downloads from this browser</label>
+<section id="more">
+  <h2>More power</h2>
+  <p>Files that need a login, hidden videos, and SDM starting by itself. The browser asks for access to
+  your sites and their cookies: SDM uses them only for your downloads, on this computer.</p>
+  <button id="on">Turn on</button>
+</section>
+<section id="less" hidden><p>✓ Login files and hidden videos are on. <a href="#" id="off">Turn off</a></p></section>
+<script src="popup.js"></script>
+</html>

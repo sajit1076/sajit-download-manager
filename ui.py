@@ -1,5 +1,5 @@
 """Main window: menu, toolbar, categories, download list, right-click menu, settings."""
-import json, os, time, webbrowser
+import json, time, webbrowser
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
@@ -10,6 +10,8 @@ CONTACT = "https://t.me/sajit_hasan"
 HISTORY = DATA / "history.json"
 KEEP = ("url", "direct", "name", "folder", "choice", "state", "playlist", "size", "path",
         "status", "added", "category")
+EXTRA = {"first_url": "", "file": "", "stream": False, "title": "", "subs": "", "quiet": False, "bytes": 0}  # new in 3.8
+FRESH = {"auth": None, "tries": 0, "had": 0, "retry_at": 0}  # never saved: auth holds the browser's cookies
 GROUPS = ["All Downloads"] + list(engine.CATEGORIES) + ["Others", "Unfinished", "Finished"]
 
 
@@ -20,9 +22,10 @@ class MainWindow:
         self.group = "All Downloads"
         menu = tk.Menu(self)
         for title, entries in (
-                ("Tasks", (("Add URL", self.add_url_box), ("Start Queue", self.start_queue),
+                ("Tasks", (("Add links", self.add_url_box), ("Start Queue", self.start_queue),
                            ("Stop All", self.stop_all), None, ("Exit", self.close))),
                 ("Downloads", (("Resume", self.resume), ("Stop", self.stop_selected),
+                               ("New link (link expired)", self.ask_new_link),
                                ("Remove from list", self.remove), None,
                                ("Clear completed", self.clear_completed),
                                ("Clear whole list", self.clear_all))),
@@ -83,7 +86,7 @@ class MainWindow:
         self.popup = tk.Menu(self, tearoff=False)
         for entry in (("Open", self.open_selected), ("Open folder", self.folder_selected), None,
                       ("Resume", self.resume), ("Stop", self.stop_selected),
-                      ("Copy address", self.copy_address), None,
+                      ("Copy address", self.copy_address), ("New link (link expired)", self.ask_new_link), None,
                       ("Remove from list", self.remove), ("Delete file from disk", self.delete_files),
                       None, ("Clear completed", self.clear_completed),
                       ("Clear whole list", self.clear_all)):
@@ -118,13 +121,14 @@ class MainWindow:
             for key in self.items:
                 self.show_row(key)
 
-    def add_item(self, url, direct, name, folder, choice, size, state):
+    def add_item(self, url, direct, name, folder, choice, size, state, **extra):
         category = (engine.category(name) if direct
                     else "Music" if choice in ("audio", "mp3") else "Video")
         item = dict(url=url, direct=direct, name=name, folder=folder, choice=choice, state=state,
-                    job=None, playlist=self.playlist.get(), size=size if "B" in size else "",
+                    playlist=self.playlist.get(), size=size if "B" in size else "",
                     path="", status="Queued" if state == "waiting" else "Later",
                     added=time.strftime("%d %b %H:%M"), category=category)
+        item = {**EXTRA, **FRESH, **item, "first_url": url, **extra}
         key = self.insert_row(item)
         self.save_history()
         return key
@@ -137,7 +141,7 @@ class MainWindow:
         return key
 
     def save_history(self):
-        rows = [{k: item[k] for k in KEEP} for item in self.items.values()]
+        rows = [{k: item[k] for k in (*KEEP, *EXTRA)} for item in self.items.values()]
         try:
             temp = HISTORY.with_suffix(".tmp")
             temp.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
@@ -148,7 +152,8 @@ class MainWindow:
     def load_history(self):
         try:
             for row in json.loads(HISTORY.read_text(encoding="utf-8")):
-                item = dict({k: row[k] for k in KEEP}, job=None)
+                item = {**EXTRA, "first_url": row["url"], **{k: row[k] for k in KEEP},
+                        **{k: row[k] for k in EXTRA if k in row}, **FRESH}
                 if item["state"] != "done":
                     item.update(state="paused", status="Stopped")
                 self.insert_row(item)
@@ -167,6 +172,9 @@ class MainWindow:
             return Path(item["path"]) if item["path"] else None
 
     def open_selected(self):
+        running = [key for key in self.table.selection() if key in self.jobs]
+        if running:
+            return self.show_progress(running[0])
         path = self.selected_path()
         if path and path.exists():
             dialogs.open_file(path)
@@ -233,7 +241,8 @@ class MainWindow:
         box = ttk.Frame(win, padding=14)
         box.pack()
         for row, text in enumerate(("Download folder", "Default quality", "Connections",
-                                    "Speed limit KB/s (0 = off)", "Start queue at (HH:MM)")):
+                                    "Speed limit KB/s (0 = off)", "Start queue at (HH:MM)",
+                                    "Downloads at the same time")):
             ttk.Label(box, text=text).grid(row=row, column=0, sticky="w", pady=3, padx=(0, 10))
         ttk.Entry(box, textvariable=self.base, width=42).grid(row=0, column=1, sticky="w")
         ttk.Button(box, text="Browse", command=self.browse).grid(row=0, column=2, padx=4)
@@ -242,10 +251,11 @@ class MainWindow:
         ttk.Spinbox(box, textvariable=self.conns, from_=1, to=64, width=8).grid(row=2, column=1, sticky="w")
         ttk.Spinbox(box, textvariable=self.limit, from_=0, to=100000, width=8).grid(row=3, column=1, sticky="w")
         ttk.Entry(box, textvariable=self.when, width=10).grid(row=4, column=1, sticky="w")
+        ttk.Spinbox(box, textvariable=self.together, from_=1, to=10, width=8).grid(row=5, column=1, sticky="w")
         for row, (text, var) in enumerate((("Download whole playlist", self.playlist),
                                            ("Watch clipboard for links", self.clip),
                                            ("Turn off PC when downloads finish", self.shutdown),
-                                           ("Dark theme", self.dark)), 5):
+                                           ("Dark theme", self.dark)), 6):
             if MAC and var is self.shutdown:
                 continue
             ttk.Checkbutton(box, text=text, variable=var, command=self.theme).grid(
@@ -254,7 +264,7 @@ class MainWindow:
         def close():
             self.save_settings()
             win.destroy()
-        ttk.Button(box, text="OK", command=close).grid(row=9, column=1, pady=(10, 0), sticky="e")
+        ttk.Button(box, text="OK", command=close).grid(row=10, column=1, pady=(10, 0), sticky="e")
         win.protocol("WM_DELETE_WINDOW", close)
         dialogs.front(win)
 

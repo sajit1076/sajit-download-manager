@@ -20,18 +20,16 @@ def read(name):
 
 manifest = json.loads(read("manifest.json"))
 manifest["content_scripts"][0]["exclude_matches"] = SITES
-background = swap(read("background.js"), "async function post(data) {\n", """\
-const BLOCKED = /^https?:\\/\\/([^/]+\\.)?(youtube\\.com|youtube-nocookie\\.com|youtu\\.be)([:/?#]|$)/i;
+background = swap(read("background.js"), "async function post(data, start = true) {\n", """\
+const BLOCKED = /^https?:\\/\\/([^/]+\\.)?(youtube\\.com|youtube-nocookie\\.com|youtu\\.be|googlevideo\\.com)([:/?#]|$)/i;
 
-async function post(data) {
+async function post(data, start = true) {
+  data.links = data.links && data.links.filter((link) => !BLOCKED.test(link));
   if (BLOCKED.test(data.url)) return { ok: false, error: "Not available on this site" };
 """)
-background = swap(background, "  // YouTube videos play from blob: addresses, so send the page link instead\n",
-                  "  // blob: addresses only work inside the page, so send the page link instead\n")
 content = read("content.js")
-start = content.index("// Read the quality list early")
-content = content[:start] + content[content.index("setInterval(", start):]
-content = swap(content, "  prefetch();\n", "")
+start, end = content.index("  // store: start\n"), content.index("  // store: end\n")
+content = content[:start] + content[end + len("  // store: end\n"):]
 
 OUT.mkdir(exist_ok=True)
 target = OUT / "SDM-extension-store.zip"
@@ -39,6 +37,8 @@ with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("manifest.json", json.dumps(manifest, indent=2))
     z.writestr("background.js", background)
     z.writestr("content.js", content)
+    for name in ("popup.html", "popup.css", "popup.js"):
+        z.writestr(name, read(name))
     for icon in sorted((SOURCE / "icons").glob("*.png")):
         z.write(icon, f"icons/{icon.name}")
 print("Made", target)

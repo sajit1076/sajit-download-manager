@@ -1,9 +1,14 @@
-- Firefox: SDM now asks by itself to add its extension, also after an update or when Firefox is installed later
-- New menu: Options > Add to Firefox
-- Mac: no more "find devices on local networks" question when SDM starts
-- Mac: windows look right when the Mac is in dark mode
+After the update in Chrome, Edge, Brave: open the extensions page and click the reload arrow on SDM once.
 
-Which file: Windows = SDM-Setup.exe, Mac M1 or newer = SDM-mac-arm64.dmg, Mac Intel = SDM-mac-x64.dmg
+- Several downloads at the same time (3, change it in Settings)
+- Tries again by itself when the internet or the server fails
+- Expired link? Right-click > New link, and SDM goes on where it stopped
+- Many links at once: Add links, or select text in the browser
+- Subtitles for videos (.srt)
+- New video button: one click takes the best quality
+- Login files and hidden videos: click the SDM button in the browser's toolbar > Turn on
+- Firefox: SDM asks by itself to add or update its extension
+- Mac: fixes for dark mode and the local network question
 
-SDM is not code signed yet. Windows or macOS can show a warning, and Smart App Control can block it.
-How to install: https://github.com/sajit1076/sajit-download-manager#readme
+Files: Windows SDM-Setup.exe, Mac M1 or newer SDM-mac-arm64.dmg, Mac Intel SDM-mac-x64.dmg
+SDM is not code signed yet, so Windows or macOS can show a warning and Smart App Control can block it.

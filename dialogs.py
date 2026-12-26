@@ -1,8 +1,8 @@
 """IDM style windows: file info, progress, download complete, tool setup."""
-import os, subprocess, time
-from pathlib import Path
+import os, re, subprocess, threading
 import tkinter as tk
 from tkinter import ttk, filedialog
+import engine
 from tools import MAC
 
 WIDTH, GREEN, BLUE, RED, GREY = 560, "#2e9e44", "#1e73d8", "#d93025", "#dddddd"
@@ -56,7 +56,7 @@ def front(window):
 
 
 class FileInfo(tk.Toplevel):
-    """done(None) on cancel, else done(dict(category, folder, choice, later, remember))."""
+    """done(None) on cancel, else done(dict(category, folder, choice, later, remember, subs))."""
 
     def __init__(self, app, url, category, done, video=True):
         super().__init__(app)
@@ -95,13 +95,20 @@ class FileInfo(tk.Toplevel):
         self.qualities = ttk.Combobox(box, textvariable=self.quality, state="disabled", width=44)
         self.qualities.grid(row=5, column=1, sticky="w")
         self.qualities.bind("<<ComboboxSelected>>", lambda e: self.picked())
+        subs_label = ttk.Label(box, text="Subtitles")
+        subs_label.grid(row=6, column=0, sticky="e", padx=(0, 8), pady=3)
+        self.subs, self.sub_codes = tk.StringVar(value="None"), {}
+        self.sub_list = ttk.Combobox(box, textvariable=self.subs, state="disabled", width=44, values=["None"])
+        self.sub_list.grid(row=6, column=1, sticky="w")
         if not video:  # ordinary files have no quality list
+            subs_label.grid_remove()
+            self.sub_list.grid_remove()
             quality_label.grid_remove()
             self.qualities.grid_remove()
-        label(6, "Size")
-        ttk.Label(box, textvariable=self.size, wraplength=px(self, 420)).grid(row=6, column=1, sticky="w")
+        label(7, "Size")
+        ttk.Label(box, textvariable=self.size, wraplength=px(self, 420)).grid(row=7, column=1, sticky="w")
         buttons = ttk.Frame(box)
-        buttons.grid(row=7, column=0, columnspan=3, pady=(12, 0))
+        buttons.grid(row=8, column=0, columnspan=3, pady=(12, 0))
         for text, command in (("Download Later", lambda: self.finish(True)),
                               ("Start Download", lambda: self.finish(False)),
                               ("Cancel", self.cancel)):
@@ -125,6 +132,11 @@ class FileInfo(tk.Toplevel):
         self.quality.set(preferred["label"])
         self.picked()
 
+    def set_subtitles(self, found, preferred):
+        self.sub_codes = {label: code for code, label in found}
+        self.sub_list.configure(values=["None", *self.sub_codes], state="readonly" if found else "disabled")
+        self.subs.set(next((label for code, label in found if code == preferred), "None"))
+
     def picked(self):
         c = next((c for c in self.choices if c["label"] == self.quality.get()), None)
         if c:
@@ -137,7 +149,8 @@ class FileInfo(tk.Toplevel):
         choice = next((c["id"] for c in self.choices if c["label"] == self.quality.get()), None)
         self.closed = True
         self.done(dict(category=self.category.get(), folder=self.folder.get(), choice=choice,
-                       later=later, remember=self.remember.get()))
+                       later=later, remember=self.remember.get(),
+                       subs=self.sub_codes.get(self.subs.get(), "")))
         self.destroy()
 
     def cancel(self):
@@ -148,11 +161,13 @@ class FileInfo(tk.Toplevel):
 
 
 class Progress(tk.Toplevel):
-    def __init__(self, app, key, url, name, job):
+    def __init__(self, app, key, url, name, job, place=0):
         super().__init__(app)
+        if place:  # not exactly on top of the other progress windows
+            self.geometry(f"+{px(self, 60 + 36 * (place % 8))}+{px(self, 60 + 36 * (place % 8))}")
         self.app, self.key, self.job, self.name = app, key, job, name
         self.width = px(self, WIDTH)
-        self.last, self.speed, self.state, self.details_shown = None, 0.0, "active", True
+        self.state, self.message, self.details_shown = "active", "", True
         self.resizable(False, False)
         tabs = ttk.Notebook(self)
         tabs.pack(fill="x", padx=8, pady=(8, 0))
@@ -174,9 +189,6 @@ class Progress(tk.Toplevel):
         ttk.Checkbutton(limit, text="Use speed limiter", variable=self.limit_on).pack(anchor="w")
         ttk.Label(limit, text="Maximum speed (KB/sec)").pack(anchor="w")
         ttk.Entry(limit, textvariable=self.limit, width=10).pack(anchor="w")
-        self.limit_on.set(app.kbps() > 0)
-        if app.kbps():
-            self.limit.set(str(app.kbps()))
 
         done = ttk.Frame(tabs, padding=10)
         tabs.add(done, text="Options on completion")
@@ -223,37 +235,35 @@ class Progress(tk.Toplevel):
         self.app.cancel(self.key)
         self.destroy()
 
+    def restart(self, job):
+        """The same download goes on: after a pause, or by itself after an error."""
+        self.job = job
+        self.set_state("active")
+
     def set_state(self, state, text=""):
         self.state, self.message = state, text
-        self.pause_button.configure(text="Pause" if state == "active" else "Resume")
+        self.pause_button.configure(text="Pause" if state in ("active", "waiting") else "Resume")
 
     def refresh(self):
         info = self.job.info
-        stream = info.get("stream", info)
+        self.name = info.get("title") or self.name
         limiter = info.get("limiter")
         if limiter:
             text = self.limit.get()
             limiter.rate = int(text) * 1024 if self.limit_on.get() and text.isdigit() else 0
-        size, piece = stream.get("size", 0), stream.get("piece", 0)
-        done, active = set(stream.get("done", ())), dict(stream.get("active", {}))
+        now = self.job.measure()
+        size, piece, done, active = now["size"], now["piece"], now["done"], now["active"]
+        got, total = now["got"], now["total"]
         length = lambda i: min(piece, size - i * piece)
-        got = info.get("base", 0) + sum(length(i) for i in done) + sum(a[1] for a in active.values())
-        got = info.get("got", got)
-        total = info.get("total") or size
-        now = time.monotonic()
-        if self.last and now > self.last[0]:
-            self.speed = 0.7 * self.speed + 0.3 * max(0, got - self.last[1]) / (now - self.last[0])
-        self.last = (now, got)
-        percent = min(100.0, got * 100 / total) if total else 0.0
+        percent = now["percent"]
         running = self.state == "active"
         status = info.get("status") or ("Receiving data..." if got else "Connecting...")
         values = self.values
         values["Status"].set(status if running else self.message)
         values["File size"].set(nice(total) if total else "Unknown")
         values["Downloaded"].set(f"{nice(got)}  ({percent:.2f} %)")
-        values["Transfer rate"].set(f"{nice(self.speed if running else 0)}/sec")
-        values["Time left"].set(clock((total - got) / self.speed)
-                                if running and total > got and self.speed > 1 else "-")
+        values["Transfer rate"].set(f"{nice(now['speed'] if running else 0)}/sec")
+        values["Time left"].set(clock(now["left"]) if running and now["left"] else "-")
         values["Resume capability"].set("Yes" if info.get("resume") else "No" if size else "-")
         self.title(f"{percent:.0f}% {self.name}")
         self.total.delete("all")
@@ -330,19 +340,160 @@ class UpdateOffer(tk.Toplevel):
         front(self)
 
 
+def find_links(text):
+    """The http links in a text, each once."""
+    found = re.findall(r"https?://[^\s<>\"']+", text)
+    return list(dict.fromkeys(link.rstrip(".,;)") if "(" not in link else link for link in found))
+
+
+class AddLinks(tk.Toplevel):
+    """One link, or many (one per line, or any text with links in it)."""
+
+    def __init__(self, app, done):
+        super().__init__(app)
+        self.done = done
+        self.title("Add links")
+        box = ttk.Frame(self, padding=12)
+        box.pack(fill="both", expand=True)
+        ttk.Label(box, text="Paste one link, or many links (one on each line)").pack(anchor="w")
+        self.text = tk.Text(box, width=74, height=7, wrap="none", undo=True)
+        self.text.pack(fill="both", expand=True, pady=8)
+        try:
+            self.text.insert("1.0", "\n".join(find_links(self.clipboard_get())))
+        except tk.TclError:
+            pass
+        self.note = tk.StringVar()
+        ttk.Label(box, textvariable=self.note).pack(side="left")
+        ttk.Button(box, text="Cancel", command=self.destroy).pack(side="right")
+        ttk.Button(box, text="OK", command=self.ok).pack(side="right", padx=8)
+        self.text.bind("<Control-Return>", lambda e: self.ok() or "break")
+        self.text.bind("<Return>", self.enter)
+        front(self)
+        self.text.focus_set()
+
+    def enter(self, event):
+        """Enter means OK while there is only one line."""
+        if "\n" not in self.text.get("1.0", "end-1c"):
+            self.ok()
+            return "break"
+
+    def ok(self):
+        links = find_links(self.text.get("1.0", "end"))
+        if not links:
+            self.note.set("No link found. A link starts with http:// or https://")
+            return
+        self.destroy()
+        self.done(links)
+
+
+class Links(tk.Toplevel):
+    """Choose from many links. done(list of links, later)"""
+
+    def __init__(self, app, links, done):
+        super().__init__(app)
+        self.links, self.done = links, done
+        self.title(f"Download {len(links)} links")
+        box = ttk.Frame(self, padding=12)
+        box.pack(fill="both", expand=True)
+        ttk.Label(box, text="Click a link to leave it out or take it back. Videos use your default quality.").pack(anchor="w")
+        frame = ttk.Frame(box)
+        frame.pack(fill="both", expand=True, pady=8)
+        self.list = tk.Listbox(frame, selectmode="multiple", width=90, height=min(16, max(6, len(links))),
+                               activestyle="none", exportselection=False)
+        bar = ttk.Scrollbar(frame, command=self.list.yview)
+        self.list.configure(yscrollcommand=bar.set)
+        bar.pack(side="right", fill="y")
+        self.list.pack(side="left", fill="both", expand=True)
+        self.list.insert("end", *links)
+        self.list.selection_set(0, "end")
+        for text, command in (("Cancel", self.destroy), ("Download Later", lambda: self.finish(True)),
+                              ("Start Download", lambda: self.finish(False)),
+                              ("None", lambda: self.list.selection_clear(0, "end")),
+                              ("All", lambda: self.list.selection_set(0, "end"))):
+            side = "left" if text in ("All", "None") else "right"
+            ttk.Button(box, text=text, command=command).pack(side=side, padx=4)
+        front(self)
+
+    def finish(self, later):
+        chosen = [self.links[i] for i in self.list.curselection()]
+        self.destroy()
+        if chosen:
+            self.done(chosen, later)
+
+
+class NewLink(tk.Toplevel):
+    """Finds the new address of a half finished file. use(url, auth) when it is the same file."""
+
+    def __init__(self, app, item, use):
+        super().__init__(app)
+        self.app, self.item, self.use = app, item, use
+        self.title("New link")
+        self.resizable(False, False)
+        box = ttk.Frame(self, padding=14)
+        box.pack()
+        ttk.Label(box, wraplength=px(self, 460), text=f"The link of {item['name']} has expired? Click the download "
+                  "in your browser again: SDM takes the new link and goes on where it stopped.\n\n"
+                  "Or paste the new link here:").pack(anchor="w")
+        self.link = ttk.Entry(box, width=70)
+        self.link.pack(fill="x", pady=8)
+        self.note = tk.StringVar()
+        ttk.Label(box, textvariable=self.note, wraplength=px(self, 460)).pack(anchor="w")
+        ttk.Button(box, text="Cancel", command=self.destroy).pack(side="right")
+        self.go = ttk.Button(box, text="Continue download", command=self.pasted)
+        self.go.pack(side="right", padx=8)
+        front(self)
+
+    def pasted(self):
+        links = find_links(self.link.get())
+        if links:
+            self.check(links[0], self.item["auth"])
+        else:
+            self.note.set("A link starts with http:// or https://")
+
+    def check(self, url, auth, answered=None, reply=None):
+        self.note.set("Checking the new link...")
+
+        def look():
+            error = ""
+            try:
+                _, size, ranged, _ = engine.probe(url, engine.browser_headers(auth),
+                                                  engine.cookie_jar(auth and auth["cookies"]))
+                if self.item["bytes"] and size != self.item["bytes"]:
+                    error = "This is another file: its size is different."
+                elif not ranged:
+                    error = "This server cannot go on in the middle of a file."
+            except Exception as e:
+                error = f"The new link does not work: {e}"
+            self.app.ui.put(lambda: self.checked(url, auth, error, answered, reply))
+        threading.Thread(target=look, daemon=True).start()
+
+    def checked(self, url, auth, error, answered, reply):
+        good = not error and self.winfo_exists()
+        if answered:  # another file stays with the browser
+            reply["ok"] = bool(good)
+            answered.set()
+        if good:
+            self.destroy()
+            self.use(url, auth)
+        elif self.winfo_exists():
+            self.note.set(error)
+
+
 class FirefoxOffer(tk.Toplevel):
-    def __init__(self, app, add):
+    def __init__(self, app, add, update=False):
         super().__init__(app)
         self.title("Add SDM to Firefox")
         self.resizable(False, False)
         box = ttk.Frame(self, padding=14)
         box.pack()
-        ttk.Label(box, wraplength=px(self, 400), text="Firefox is on this computer. Add the SDM extension, so that "
-                  "SDM can download files and videos from Firefox?\n\nFirefox opens and asks you too: click Add there."
+        ttk.Label(box, wraplength=px(self, 400), text=(
+            "There is a new version of the SDM extension for Firefox. Update it now?" if update else
+            "Firefox is on this computer. Add the SDM extension, so that SDM can download files and videos "
+            "from Firefox?") + "\n\nFirefox opens and asks you too: click Add there."
                   ).pack(anchor="w")
         buttons = ttk.Frame(box)
         buttons.pack(pady=(12, 0))
-        ttk.Button(buttons, text="Add to Firefox",
+        ttk.Button(buttons, text="Update in Firefox" if update else "Add to Firefox",
                    command=lambda: (self.destroy(), add())).pack(side="left", padx=8)
         ttk.Button(buttons, text="No", command=self.destroy).pack(side="left", padx=8)
         front(self)

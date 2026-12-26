@@ -1,15 +1,16 @@
 """Sajit Download Manager (SDM), (c) 2026 Sajit Hasan - MIT License."""
-import json, os, queue, shutil, subprocess, sys, threading, time, webbrowser
+import gc, json, os, queue, shutil, subprocess, sys, threading, time, webbrowser
 from pathlib import Path
 from urllib.parse import urlparse, unquote
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
-import bridge, engine, media, tools, dialogs, firefox, update, ui, tray
+from tkinter import ttk, messagebox
+import bridge, engine, media, tools, dialogs, firefox, host, update, ui, tray
 from tools import APP, DATA, MAC, NOWIN
 
 FILE_EXT = {e for group in engine.CATEGORIES.values() for e in group.split()}
 CATEGORIES = list(engine.CATEGORIES) + ["Others"]
 SETTINGS = DATA / "settings.json"
+RETRY = (5, 15, 30, 60, 120, 300, 300, 300)  # seconds before each new try
 
 
 def is_direct_file(url):
@@ -39,18 +40,23 @@ class App(ui.MainWindow, tk.Tk):
             saved = {}
         self.folders = saved.get("folders", {})
         self.items, self.ui = {}, queue.Queue()
-        self.current = self.job = self.window = self.start_at = self.setup = None
+        self.jobs, self.windows = {}, {}  # the running downloads and their progress windows
+        self.start_at = self.setup = self.new_link = None
         self.running = self.installing = False
         self.last_clip = ""
         self.offer = self.firefox_offer = None
-        self.firefox_asked = saved.get("firefox_asked", False)
+        self.firefox_asked = saved.get("firefox_asked", "")  # the extension version we asked about
+        self.extensions = [i for i in saved.get("extensions", []) if host.valid_id(str(i))]
+        self.limiter = engine.Limiter(0)  # shared by all downloads
         self.base = tk.StringVar(value=saved.get("base", str(Path.home() / "Downloads")))
         self.quality = tk.StringVar(value=saved.get("quality", "720p"))
         self.conns = tk.StringVar(value=saved.get("conns", "16"))
-        self.limit = tk.StringVar(value="0")
+        self.limit = tk.StringVar(value=saved.get("limit", "0"))
+        self.together = tk.StringVar(value=saved.get("together", "3"))
+        self.subs = saved.get("subs", "")  # the subtitle language chosen last
         self.when = tk.StringVar()
         self.playlist, self.clip = tk.BooleanVar(), tk.BooleanVar()
-        self.dark, self.shutdown = tk.BooleanVar(), tk.BooleanVar()
+        self.dark, self.shutdown = tk.BooleanVar(value=saved.get("dark", False)), tk.BooleanVar()
         self.show_complete = tk.BooleanVar(value=saved.get("show_complete", True))
         self.status = tk.StringVar(value="Ready")
         self.style = ttk.Style(self)
@@ -62,10 +68,14 @@ class App(ui.MainWindow, tk.Tk):
         self.protocol("WM_DELETE_WINDOW", self.hide)
         self.load_history()
         try:
-            self.server = bridge.start(self.ui, self.browser_request, self.show_window)
+            self.server = bridge.start(self.ui, self.browser_request, self.show_window, self.extension_seen,
+                                       update.read("version.txt"))
         except OSError:
             self.status.set("Browser connection failed (is SDM already open?)")
+        self.register_browsers()
         self.after(200, self.poll)
+        gc.disable()  # closed windows must be cleaned up by this thread, never by a download thread
+        self.after(10000, self.clean_up)
         self.after(3000, self.auto_check)
         self.after(6000, self.offer_firefox)
         self.tray = tray.start(self.ui, self.show_window, self.close)
@@ -85,7 +95,8 @@ class App(ui.MainWindow, tk.Tk):
     def save_settings(self):
         data = dict(folders=self.folders, base=self.base.get(), quality=self.quality.get(),
                     conns=self.conns.get(), show_complete=self.show_complete.get(),
-                    firefox_asked=self.firefox_asked)
+                    firefox_asked=self.firefox_asked, extensions=self.extensions, dark=self.dark.get(),
+                    limit=self.limit.get(), together=self.together.get(), subs=self.subs)
         try:
             SETTINGS.write_text(json.dumps(data), encoding="utf-8")
         except OSError:
@@ -95,33 +106,73 @@ class App(ui.MainWindow, tk.Tk):
         text = self.limit.get()
         return int(text) if text.isdigit() else 0
 
+    def at_once(self):
+        text = self.together.get()
+        return min(10, max(1, int(text))) if text.isdigit() else 3
+
+    # ---- browsers
+    def register_browsers(self):
+        try:
+            host.register(self.extensions)
+        except OSError:
+            pass  # the browser button still works while SDM is open
+
+    def extension_seen(self, extension):
+        """Chrome gives an unpacked extension an ID of its own, so remember it when it calls."""
+        if host.valid_id(extension) and extension not in self.extensions:
+            self.extensions = (self.extensions + [extension])[-10:]
+            self.save_settings()
+            self.register_browsers()
+
     # ---- adding downloads
     def add_url_box(self):
-        win = tk.Toplevel(self)
-        win.title("Add URL")
-        ttk.Label(win, text="Address", padding=8).pack(side="left")
-        entry = ttk.Entry(win, width=60)
-        entry.pack(side="left")
-        try:
-            text = self.clipboard_get().strip()
-            if text.startswith("http"):
-                entry.insert(0, text)
-        except tk.TclError:
-            pass
+        dialogs.AddLinks(self, self.add_links)
 
-        def ok(event=None):
-            url = entry.get().strip()
-            if url.lower().startswith(("http://", "https://")):
-                win.destroy()
-                self.ask({"url": url})
-        entry.bind("<Return>", ok)
-        ttk.Button(win, text="OK", command=ok).pack(side="left", padx=8)
-        dialogs.front(win)
+    def add_links(self, links, auth=None):
+        """One link opens the usual window, more links go to the list together."""
+        links = list(dict.fromkeys(links))
+        if len(links) == 1:
+            return self.ask({"url": links[0], "auth": auth})
+
+        def done(chosen, later):
+            for url in chosen:
+                direct = is_direct_file(url)
+                name = unquote(urlparse(url).path.rsplit("/", 1)[-1]) if direct else ""
+                category = engine.category(name) if direct else "Video"
+                self.add_item(url, direct, name or url, self.folder_for(category),
+                              "v" + self.quality.get().rstrip("p"), "", "paused" if later else "waiting",
+                              auth=auth, quiet=True)
+            if not later:
+                self.running = True
+        dialogs.Links(self, links, done)
+
+    def quick(self, request):
+        """The main part of the browser's video button: start without a question."""
+        choice = request["choice"]
+        category = "Music" if choice in ("audio", "mp3") else "Video"
+        self.add_item(request["url"], False, request["title"] or request["url"], self.folder_for(category),
+                      choice, "", "waiting", auth=request["auth"], stream=request["stream"],
+                      title=request["title"] if request["stream"] else "", subs=self.known_subs(request["url"]))
+        self.running = True
+
+    def known_subs(self, url):
+        """The last chosen subtitle language, if this video has it."""
+        return next((code for code, _ in media.subtitles(url)
+                     if self.subs and code.split("-")[0] == self.subs.split("-")[0]), "")
 
     def ask(self, request, answered=None, reply=None):
         """Show the Download File Info dialog for a link."""
-        url = request["url"]
-        direct = bool(request.get("direct")) or is_direct_file(url)
+        if request.get("links"):
+            return self.add_links(request["links"], request.get("auth"))
+        url, auth, stream = request["url"], request.get("auth"), bool(request.get("stream"))
+        direct = not stream and (bool(request.get("direct")) or is_direct_file(url))
+        if direct and answered and self.new_link and self.new_link.winfo_exists():
+            return self.new_link.check(url, auth, answered, reply)  # the new address of an old download
+        if request.get("quick") and request.get("choice") and not direct:
+            if answered:
+                reply["ok"] = True
+                answered.set()
+            return self.quick(request)
         name = unquote(urlparse(url).path.rsplit("/", 1)[-1]) if direct else ""
 
         def release(ok):
@@ -136,12 +187,17 @@ class App(ui.MainWindow, tk.Tk):
             if result["remember"]:
                 self.folders[result["category"]] = result["folder"]
                 self.save_settings()
-            key = self.add_item(url, direct, dialog.name.get() or url, result["folder"],
+            self.add_item(url, direct, dialog.name.get() or url, result["folder"],
                                 result["choice"] or "v" + self.quality.get().rstrip("p"),
-                                dialog.size.get(), "paused" if result["later"] else "waiting")
+                                dialog.size.get(), "paused" if result["later"] else "waiting",
+                                auth=auth, stream=stream, title=request.get("title", "") if stream else "",
+                                subs=result["subs"])
+            if not direct:
+                self.subs = result["subs"]
+                self.save_settings()
             if not result["later"]:
                 self.running = True
-                if self.current:
+                if len(self.jobs) >= self.at_once():
                     self.status.set("Added to the queue")
 
         dialog = dialogs.FileInfo(self, url, engine.category(name) if direct else "Video", done,
@@ -159,7 +215,8 @@ class App(ui.MainWindow, tk.Tk):
         def look():
             try:
                 if direct:
-                    fname, size, _, _ = engine.probe(url)
+                    fname, size, _, _ = engine.probe(url, engine.browser_headers(auth),
+                                                      engine.cookie_jar(auth and auth["cookies"]))
 
                     def show():
                         if dialog.winfo_exists():
@@ -167,12 +224,14 @@ class App(ui.MainWindow, tk.Tk):
                             dialog.size.set(dialogs.nice(size) if size else "Unknown")
                             dialog.set_category(engine.category(fname))
                 else:
-                    title, choices = media.lookup(url)
+                    title, choices = media.lookup(url, auth, stream)
+                    title = (stream and request.get("title")) or title
 
                     def show():
                         if dialog.winfo_exists():
                             want = request.get("choice") or "v" + self.quality.get().rstrip("p")
                             dialog.set_choices(title, choices, media.pick(choices, want))
+                            dialog.set_subtitles(media.subtitles(url), self.known_subs(url))
             except Exception as e:
                 message = str(e)
 
@@ -195,15 +254,19 @@ class App(ui.MainWindow, tk.Tk):
             return
         for item in self.items.values():
             if item["state"] in ("paused", "failed"):
-                item["state"] = "waiting"
+                self.wait(item)
         self.running = True
         self.status.set("Scheduled" if self.start_at else "Queue started")
 
     def resume(self):
         for key in self.table.selection():
             if self.items[key]["state"] in ("paused", "failed"):
-                self.items[key]["state"] = "waiting"
+                self.wait(self.items[key])
                 self.running, self.start_at = True, None
+
+    def wait(self, item):
+        """Put it in the queue; the user asked, so all tries are new."""
+        item.update(state="waiting", tries=0, retry_at=0, status="Queued")
 
     def stop_selected(self):
         for key in self.table.selection():
@@ -215,8 +278,10 @@ class App(ui.MainWindow, tk.Tk):
             return
         item["state"] = "paused"
         self.table.set(key, "status", "Stopped")
-        if key == self.current:
-            self.job.cancel()
+        if key in self.jobs:
+            self.jobs[key].cancel()
+        elif key in self.windows and self.windows[key].winfo_exists():
+            self.windows[key].set_state("paused", "Stopped")  # it was waiting for a new try
 
     def stop_all(self):
         self.running, self.start_at = False, None
@@ -231,7 +296,7 @@ class App(ui.MainWindow, tk.Tk):
         if item["state"] in ("active", "waiting"):
             self.stop_item(key)
         else:
-            item["state"] = "waiting"
+            self.wait(item)
             self.running = True
 
     def cancel(self, key, keep_done=True):
@@ -239,8 +304,8 @@ class App(ui.MainWindow, tk.Tk):
         item = self.items.get(key)
         if not item or (keep_done and item["state"] == "done"):
             return
-        if key == self.current:
-            self.job.cancel()
+        if key in self.jobs:
+            self.jobs[key].cancel()
         self.items.pop(key)
         self.table.delete(key)
         if item["state"] != "done":
@@ -252,8 +317,8 @@ class App(ui.MainWindow, tk.Tk):
             temp = media.temp_dir(item["url"], item["choice"], item["folder"])
             if temp.exists():
                 shutil.rmtree(temp)
-            path = item["job"] and item["job"].info.get("path")
-            if item["direct"] and path:
+            if item["direct"] and item["file"]:
+                path = Path(item["folder"]) / item["file"]
                 for suffix in (".part", ".state"):
                     path.with_name(path.name + suffix).unlink(missing_ok=True)
         except OSError:
@@ -261,30 +326,49 @@ class App(ui.MainWindow, tk.Tk):
                 self.after(500, lambda: self.delete_later(item, tries - 1))
 
     def work(self, key, item, job, conns, kbps):
-        path, state, text = None, "failed", "Failed"
+        path, state, text, again = None, "failed", "Failed", False
+        auth = item["auth"]
         try:
             if item["direct"]:
-                path = engine.download(item["url"], item["folder"], conns, kbps, job.stop,
-                                       sort=False, info=job.info)
+                moved = item["url"] != item["first_url"]  # a new link for the same file
+                path = engine.download(item["url"], item["folder"], conns, 0, job.stop, sort=False, info=job.info,
+                                       headers=engine.browser_headers(auth),
+                                       jar=engine.cookie_jar(auth and auth["cookies"]),
+                                       key=item["first_url"] if moved else None,
+                                       filename=item["file"] if moved else None)
             else:
-                path = media.download(job, item["url"], item["choice"], item["folder"], conns,
-                                      kbps, item["playlist"])
-            state, text = "done", "Complete"
+                path = media.download(job, item["url"], item["choice"], item["folder"], conns, kbps,
+                                      item["playlist"], auth, item["stream"], item["title"], item["subs"])
+            state, text = "done", job.info.get("note", "Complete")
         except engine.Stopped:
             state, text = "paused", "Stopped"
         except Exception as e:
-            text = "Error: " + str(e)
+            text, again = "Error: " + str(e), engine.temporary(e)
+            if item["direct"] and engine.expired(e):
+                text = "Link expired: right-click > New link"
             if job.stop.is_set():
                 state, text = "paused", "Stopped"
-        self.ui.put(lambda: self.finished(key, state, text, path))
+        self.ui.put(lambda: self.finished(key, state, text, path, again))
 
-    def finished(self, key, state, text, path):
-        if self.current == key:
-            self.current = None
+    def finished(self, key, state, text, path, again=False):
+        job = self.jobs.pop(key, None)
         item = self.items.get(key)
-        window = self.window if self.window and self.window.winfo_exists() else None
+        window = self.windows.get(key)
+        window = window if window and window.winfo_exists() else None
         if not item:
             return
+        if job and job.info.get("path"):
+            item.update(file=job.info["path"].name, bytes=job.info.get("size", 0))
+        if state == "failed" and again:
+            count = len(job.info.get("done", ())) if job else 0
+            if count > item["had"]:  # some of it arrived: start counting again
+                item["tries"] = 0
+            item["had"] = count
+            if item["tries"] < len(RETRY):
+                item["retry_at"] = time.time() + RETRY[item["tries"]]
+                item["tries"] += 1
+                state = "waiting"
+                self.running = True
         # a Resume click may already have queued the item again
         if not (state == "paused" and item["state"] == "waiting"):
             item["state"] = state
@@ -294,6 +378,7 @@ class App(ui.MainWindow, tk.Tk):
         self.table.set(key, "rate", "")
         if state == "done":
             item["path"] = str(path)
+            item["auth"] = None
             if path.exists():
                 item.update(size=dialogs.nice(path.stat().st_size), name=path.name,
                             category=engine.category(path.name))
@@ -301,34 +386,78 @@ class App(ui.MainWindow, tk.Tk):
                 self.table.set(key, "name", path.name)
             self.show_row(key)
             self.save_history()
-            if window and window.key == key:
+            if window:
                 window.destroy()
-            if self.show_complete.get():
+            if self.show_complete.get() and not item["quiet"]:
                 dialogs.Complete(self, item["url"], path)
-        elif window and window.key == key:
+        elif window:
             window.set_state(state, text)
 
-    def next_job(self):
-        key = next((k for k, v in self.items.items() if v["state"] == "waiting"), None)
-        if key is None:
-            self.running = False
-            done = self.items and all(v["state"] == "done" for v in self.items.values())
-            if done and self.shutdown.get() and os.name == "nt":
-                self.shutdown.set(False)
-                subprocess.run(["shutdown", "/s", "/t", "60"], creationflags=NOWIN)
-                self.status.set("The PC will turn off in 60 seconds (cancel: shutdown /a)")
+    def next_jobs(self):
+        """Start waiting downloads until enough of them run together."""
+        waiting = [k for k, v in self.items.items() if v["state"] == "waiting"]
+        for key in waiting:
+            if len(self.jobs) >= self.at_once():
+                return
+            # a stopped download may need a moment to end before it can start again
+            item = self.items[key]
+            same = lambda other: all(other[k] == item[k] for k in ("url", "choice", "folder"))
+            if any(same(self.items[k]) for k in self.jobs if k in self.items):
+                continue  # the same download is running: do it after that one
+            if key not in self.jobs and time.time() >= item["retry_at"]:
+                self.start_job(key)
+        if waiting or self.jobs:
             return
+        self.running = False
+        done = self.items and all(v["state"] == "done" for v in self.items.values())
+        if done and self.shutdown.get() and os.name == "nt":
+            self.shutdown.set(False)
+            subprocess.run(["shutdown", "/s", "/t", "60"], creationflags=NOWIN)
+            self.status.set("The PC will turn off in 60 seconds (cancel: shutdown /a)")
+
+    def start_job(self, key):
         conns = self.conns.get()
         conns = min(64, max(1, int(conns))) if conns.isdigit() else 16
-        item = self.items[key]
-        self.current, self.job = key, media.Job()
-        item.update(state="active", job=self.job)
+        item, job = self.items[key], media.Job(self.limiter)
+        job.info["limiter"] = engine.Limiter(0, self.limiter)
+        self.jobs[key] = job
+        item.update(state="active")
         self.table.set(key, "status", "Downloading...")
-        if self.window and self.window.winfo_exists():
-            self.window.destroy()
-        self.window = dialogs.Progress(self, key, item["url"], item["name"], self.job)
-        threading.Thread(target=self.work, daemon=True,
-                         args=(key, item, self.job, conns, self.kbps())).start()
+        window = self.windows.get(key)
+        if window and window.winfo_exists():
+            window.restart(job)
+        elif not item["quiet"] and not item["tries"]:
+            self.show_progress(key)
+        threading.Thread(target=self.work, daemon=True, args=(key, item, job, conns, self.kbps())).start()
+
+    def show_progress(self, key):
+        """The progress window of a running download (also by double-click in the list)."""
+        window = self.windows.get(key)
+        if window and window.winfo_exists():
+            return dialogs.front(window)
+        self.windows = {k: w for k, w in self.windows.items() if w.winfo_exists()}
+        item = self.items[key]
+        self.windows[key] = dialogs.Progress(self, key, item["url"], item["name"], self.jobs[key],
+                                             len(self.windows))
+
+    def ask_new_link(self):
+        """Go on with a file whose link has expired."""
+        for key in self.table.selection():
+            item = self.items[key]
+            if not item["direct"] or item["state"] in ("done", "active"):
+                messagebox.showinfo("New link", "Choose a stopped file download. Videos get a new link by themselves.")
+                return
+
+            def use(url, auth, key=key, item=item):
+                if key in self.items:
+                    item.update(url=url, auth=auth)
+                    self.wait(item)
+                    self.running = True
+                    self.save_history()
+            if self.new_link and self.new_link.winfo_exists():
+                self.new_link.destroy()
+            self.new_link = dialogs.NewLink(self, item, use)
+            return
 
     # ---- app updates
     def auto_check(self):
@@ -366,7 +495,7 @@ class App(ui.MainWindow, tk.Tk):
         if MAC:  # the user drags the new SDM.app to Applications
             webbrowser.open(update.page())
             return
-        if self.current or self.installing:
+        if self.jobs or self.installing:
             messagebox.showinfo("Please wait", "Stop the running download first, "
                                 "then click Check for Update.")
             return
@@ -402,17 +531,17 @@ class App(ui.MainWindow, tk.Tk):
     # ---- Firefox extension
     def offer_firefox(self):
         """Ask once, as soon as Firefox is there, also when it is installed after SDM."""
-        if self.firefox_asked or not firefox.XPI.exists():
+        if not firefox.XPI.exists() or self.firefox_asked == firefox.version():
             return
         self.after(10000, self.offer_firefox)
-        busy = (self.installing or self.current or self.state() != "normal"
+        busy = (self.installing or self.jobs or self.state() != "normal"
                 or any(isinstance(w, tk.Toplevel) for w in self.winfo_children()))
         if busy or not firefox.program():
             return
-        self.firefox_asked = True
+        self.firefox_asked = firefox.version()
         self.save_settings()
         if not firefox.added():
-            self.firefox_offer = dialogs.FirefoxOffer(self, self.add_to_firefox)
+            self.firefox_offer = dialogs.FirefoxOffer(self, self.add_to_firefox, firefox.added(old=True))
 
     def add_to_firefox(self):
         try:
@@ -423,7 +552,7 @@ class App(ui.MainWindow, tk.Tk):
 
     # ---- tools, clipboard, main loop
     def update_tools(self):
-        if self.current or self.installing:
+        if self.jobs or self.installing:
             messagebox.showinfo("Please wait", "Stop the running download first.")
             return
         self.installing, self.setup = True, dialogs.Setup(self)
@@ -458,6 +587,10 @@ class App(ui.MainWindow, tk.Tk):
                     and (is_direct_file(text) or "youtu" in urlparse(text).netloc)):
                 self.ask({"url": text})
 
+    def clean_up(self):
+        gc.collect()
+        self.after(10000, self.clean_up)
+
     def poll(self):
         self.after(200, self.poll)  # first, so an error below never stops the loop
         while not self.ui.empty():
@@ -466,17 +599,31 @@ class App(ui.MainWindow, tk.Tk):
                 self.browser_request(*task)
             else:
                 task()
-        window = self.window
-        if self.current in self.items and window and window.winfo_exists():
-            values = window.values
-            self.table.set(self.current, "rate", values["Transfer rate"].get())
-            self.table.set(self.current, "left", values["Time left"].get())
-            if values["File size"].get() != "Unknown":
-                self.table.set(self.current, "size", values["File size"].get())
+        self.limiter.rate = self.kbps() * 1024
+        self.show_rates()
         self.watch_clipboard()
-        if (self.running and not self.current and not self.installing
-                and time.time() >= (self.start_at or 0)):
-            self.next_job()
+        if self.running and not self.installing and time.time() >= (self.start_at or 0):
+            self.next_jobs()
+
+    def show_rates(self):
+        for key, item in self.items.items():
+            job = self.jobs.get(key)
+            if job:
+                now = job.measure()
+                self.table.set(key, "rate", dialogs.nice(now["speed"]) + "/sec")
+                self.table.set(key, "left", dialogs.clock(now["left"]) if now["left"] else "")
+                if item["state"] == "active":
+                    self.table.set(key, "status", f"{now['percent']:.0f}%" if now["total"] else "Downloading...")
+                if now["total"]:
+                    self.table.set(key, "size", dialogs.nice(now["total"]))
+                title = job.info.get("title")
+                if title and item["name"] == item["url"]:
+                    item["name"] = title
+                    self.table.set(key, "name", title)
+            elif item["state"] == "waiting" and item["retry_at"] > time.time():
+                self.table.set(key, "status", f"Trying again in {item['retry_at'] - time.time():.0f} s")
+            elif item["state"] == "waiting":
+                self.table.set(key, "status", "Queued")
 
     def hide(self):
         """The X button: keep running in the background for the browser."""
@@ -518,6 +665,8 @@ if __name__ == "__main__":
     if "--tour" in sys.argv:  # opens every window and takes pictures of them
         import tour
         sys.exit(tour.run(App))
+    if host.called(sys.argv):  # a browser wants SDM to start
+        sys.exit(host.run())
     if bridge.show_running():  # already open in the background: just show it
         sys.exit()
     sharp_text()  # must run before the first window is created

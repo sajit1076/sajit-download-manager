@@ -54,6 +54,12 @@ Name: "{userstartup}\SDM"; Filename: "{app}\SDM.exe"; Parameters: "--minimized";
 Root: HKCU; Subkey: "Software\Classes\sdm"; ValueType: string; ValueData: "URL:SDM"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\sdm"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKCU; Subkey: "Software\Classes\sdm\shell\open\command"; ValueType: string; ValueData: """{app}\SDM.exe"""
+; SDM writes these itself (host.py), so that the browser can start it
+Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\io.github.sajit1076.sdm"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\io.github.sajit1076.sdm"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Chromium\NativeMessagingHosts\io.github.sajit1076.sdm"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\io.github.sajit1076.sdm"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Mozilla\NativeMessagingHosts\io.github.sajit1076.sdm"; Flags: dontcreatekey uninsdeletekey
 #if EdgeId != ""
 ; Edge gets the extension from its store and asks the user to turn it on
 Root: HKCU; Subkey: "Software\Microsoft\Edge\Extensions\{#EdgeId}"; ValueType: string; ValueName: "update_url"; ValueData: "https://edge.microsoft.com/extensionwebstorebase/v1/crx"; Flags: uninsdeletekey
@@ -70,6 +76,7 @@ Filename: "{app}\BROWSER-SETUP.html"; Description: "How to enable the browser ex
 [UninstallDelete]
 Type: files; Name: "{app}\history.json"
 Type: files; Name: "{app}\settings.json"
+Type: files; Name: "{app}\browser-host*.json"
 Type: filesandordirs; Name: "{app}\tools"
 
 [Code]
