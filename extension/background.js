@@ -46,12 +46,14 @@ async function auth(url, page, incognito) {
 }
 
 // ---- files the browser starts to download
-const settings = async () => ({ capture: true, ...(await api.storage.local.get("capture")) });
+// Read early: a small file is finished within a moment, and then it stays in the browser's own folder.
+let settings = api.storage.local.get({ capture: true });
+api.storage.onChanged.addListener(() => (settings = api.storage.local.get({ capture: true })));
 
 api.downloads.onCreated.addListener(async (item) => {
   const url = item.finalUrl || item.url;
   if (item.state !== "in_progress" || item.byExtensionId || item.incognito) return;
-  if (!/^https?:/.test(url) || !(await settings()).capture) return;
+  if (!/^https?:/.test(url) || !(await settings).capture) return;
   try {
     await api.downloads.pause(item.id);
   } catch {

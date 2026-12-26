@@ -44,7 +44,14 @@ class Site(http.server.SimpleHTTPRequestHandler):
         for name, value in (("Content-Type", kind), ("Content-Length", str(len(body))), *headers):
             self.send_header(name, value)
         self.end_headers()
-        self.wfile.write(body)
+        # Files come slowly, like from the internet: a browser finishes a small local file before anyone can take it.
+        step = 100000 if kind == "application/zip" else len(body)
+        try:
+            for start in range(0, len(body), step):
+                self.wfile.write(body[start:start + step])
+                time.sleep(0.2 if step < len(body) else 0)
+        except OSError:
+            pass  # the browser cancelled, SDM has it now
 
     def do_GET(self):
         path = self.path.split("?")[0]
@@ -169,7 +176,11 @@ try:
 
             page.goto(address + "/members.html")
             page.locator("#file").click()
-            wait(lambda: saved("report*.zip", SECRET), 30, "the file behind the login")
+            try:
+                wait(lambda: saved("report*.zip", SECRET), 30, "the file behind the login")
+            except SystemExit:
+                print("the browser says:", worker.evaluate("chrome.downloads.search({}).then((d) => d.map((x) => [x.filename, x.state, x.error, x.paused]))"))
+                raise
             state = wait(lambda: worker.evaluate("chrome.downloads.search({}).then((d) => 1 + d.filter((x) => x.state === 'in_progress').length)"), 5, "the list")
             assert state == 1, "the browser still downloads it too"
             print("ok login file", flush=True)
