@@ -1,23 +1,91 @@
-<!doctype html><meta charset="utf-8"><title>SDM browser setup</title>
-<body style="font:17px/1.6 sans-serif;max-width:640px;margin:30px auto;padding:0 16px">
-<h2>Enable SDM in your browser (only once)</h2>
-<h3>Firefox</h3>
-<p>SDM asks to add the extension: click <b>Add to Firefox</b>, then <b>Add</b> in Firefox.
-You can also do it later in SDM: <b>Options &gt; Add to Firefox</b>.</p>
-<h3>Edge</h3>
-<p>Restart Edge. If it says a new extension was added, click <b>Turn on extension</b> and you are done.
-If nothing appears, use the steps below.</p>
-<h3>Chrome / Brave</h3>
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Add SDM to your browser</title>
+<style>
+body { font: 17px/1.55 "Segoe UI", sans-serif; color: #1c2733; background: #f3f6fa; margin: 0; padding: 28px 16px 60px }
+main { max-width: 760px; margin: auto }
+h1 { font-size: 30px; line-height: 1.2; margin: 0 0 6px }
+h2 { font-size: 20px; margin: 0 0 4px }
+.box { background: #fff; border: 1px solid #d5dde7; border-radius: 10px; padding: 18px 20px; margin: 16px 0 }
+nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 0 }
+button { font: inherit; font-weight: 600; padding: 7px 16px; border: 1px solid #1766c2; border-radius: 7px; background: #fff; color: #1766c2; cursor: pointer }
+button[aria-pressed=true], .copy { background: #1766c2; color: #fff }
+button:focus-visible { outline: 3px solid #f2a900; outline-offset: 2px }
+ol { list-style: none; counter-reset: n; margin: 0; padding: 0 }
+ol li { counter-increment: n; position: relative; padding: 14px 0 14px 50px; border-top: 1px solid #e6ebf1 }
+ol li:first-child { border: 0 }
+ol li::before { content: counter(n); position: absolute; left: 0; top: 13px; width: 32px; height: 32px; border-radius: 50%; background: #1c2733; color: #fff; font-weight: 700; text-align: center; line-height: 32px }
+.line { display: flex; gap: 8px; margin-top: 8px }
+.line code { flex: 1; min-width: 0; overflow-wrap: anywhere; background: #eef2f7; border-radius: 7px; padding: 8px 12px; font: 15px/1.5 Consolas, monospace; user-select: all }
+small { color: #51606f; font-size: 15px }
+[hidden] { display: none !important }
+</style>
+<main>
+<h1>One last step: add SDM to your browser</h1>
+<p>SDM is installed. Add its extension once, then you get a <b>Download</b> button on videos and SDM takes your downloads. It takes about a minute.</p>
+<nav aria-label="Your browser">
+<button data-for="chrome">Chrome</button><button data-for="edge">Edge</button><button data-for="brave">Brave</button><button data-for="firefox">Firefox</button><button data-for="other">Other</button>
+</nav>
+
+<section class="box" id="steps">
 <ol>
-<li>Type <b>chrome://extensions</b> in the address bar (Edge: <b>edge://extensions</b>, Brave: <b>brave://extensions</b>)</li>
-<li>Turn on <b>Developer mode</b></li>
-<li>Click <b>Load unpacked</b></li>
-<li>Paste this as the folder: <b>%LOCALAPPDATA%\Programs\SDM\extension</b></li>
+<li>Copy this address, paste it in a <b>new tab</b> and press Enter.
+<div class="line"><code id="page">chrome://extensions</code><button class="copy">Copy</button></div></li>
+<li>Turn on <b>Developer mode</b>. <small id="where">It is at the top right.</small></li>
+<li>Click <b>Load unpacked</b>. A window opens where you choose a folder.</li>
+<li>Copy this folder, paste it in the <b>Folder</b> box at the bottom of that window and click <b>Select Folder</b>.
+<div class="line"><code id="folder">%LOCALAPPDATA%\Programs\SDM\extension</code><button class="copy">Copy</button></div></li>
+<li><b>Done.</b> Refresh the pages that are already open. Then point at a video and click <b>Download video</b>.</li>
 </ol>
-<p>After an update of SDM, click the reload arrow on the SDM extension once.</p>
-<h3>Login files and hidden videos</h3>
-<p>Click the SDM button in the browser's toolbar, then <b>Turn on</b>. The browser asks for access to your sites and
-their cookies. SDM uses them only for your downloads, on this computer.</p>
-<h3>DuckDuckGo</h3>
-<p>This browser cannot run the SDM extension. Copy the link and use <b>Tasks &gt; Add links</b> in SDM.</p>
-</body>
+</section>
+
+<section class="box" id="firefox" hidden>
+<ol>
+<li>Open SDM. It asks to add the extension: click <b>Add to Firefox</b>. <small>If it does not ask: <b>Options &gt; Add to Firefox</b> in SDM.</small></li>
+<li>Firefox opens and asks again: click <b>Add</b>.</li>
+<li><b>Done.</b> Refresh the pages that are already open.</li>
+</ol>
+</section>
+
+<section class="box" id="other" hidden>
+<p>Opera, Vivaldi and other browsers made from Chrome: use the steps for Chrome.</p>
+<p>DuckDuckGo cannot run the extension. Copy the link of a file or video and use <b>Tasks &gt; Add links</b> in SDM.</p>
+</section>
+
+<section class="box">
+<h2>Good to know</h2>
+<p>To see this page again: <b>Options &gt; Add to browser</b> in SDM.</p>
+<p>After an update of SDM, open the extensions page and click the reload arrow on SDM once.</p>
+<p>For files that need a login and for hidden videos, click the SDM button in the browser's toolbar, then <b>Turn on</b>. The browser asks for access to your sites and their cookies. SDM uses them only for your downloads, on this computer.</p>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+if (location.protocol === "file:") {  // this page is next to the extension
+  const here = decodeURIComponent(location.pathname).replace(/^\/(?=[A-Za-z]:)/, "").replace(/[^/]*$/, "extension");
+  $("folder").textContent = here.replace(/\//g, "\\");
+}
+function choose(name) {
+  for (const b of document.querySelectorAll("nav button")) b.setAttribute("aria-pressed", b.dataset.for === name);
+  $("firefox").hidden = name !== "firefox";
+  $("other").hidden = name !== "other";
+  $("steps").hidden = name === "firefox" || name === "other";
+  if ($("steps").hidden) return;
+  $("page").textContent = name + "://extensions";
+  $("where").textContent = name === "edge" ? "It is on the left side." : "It is at the top right.";
+}
+document.querySelector("nav").onclick = e => e.target.dataset.for && choose(e.target.dataset.for);
+for (const b of document.querySelectorAll(".copy")) b.onclick = async () => {
+  const code = b.previousElementSibling;
+  getSelection().selectAllChildren(code);  // also shows what was copied
+  let ok = false;
+  try { await navigator.clipboard.writeText(code.textContent); ok = true; } catch { ok = document.execCommand("copy"); }
+  b.textContent = ok ? "Copied" : "Press Ctrl+C";
+  setTimeout(() => b.textContent = "Copy", 2500);
+};
+const agent = navigator.userAgent;
+choose(/Firefox/.test(agent) ? "firefox" : /Edg\//.test(agent) ? "edge" : navigator.brave ? "brave" : "chrome");
+</script>
+</html>

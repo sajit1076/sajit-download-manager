@@ -67,6 +67,7 @@ def run(App):
     app.base.set(str(temp))
     app.folders = {}
     app.offer_firefox = lambda: None  # its window is opened below
+    app.first_guide = lambda: None
 
     def wait(ready, seconds, what):
         end = time.monotonic() + seconds

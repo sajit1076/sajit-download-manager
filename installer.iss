@@ -71,7 +71,6 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM SDM.exe"; Flags: runhidden; 
 [Run]
 Filename: "{app}\SDM.exe"; Flags: nowait; Check: WizardSilent
 Filename: "{app}\SDM.exe"; Description: "Run SDM"; Flags: postinstall nowait skipifsilent
-Filename: "{app}\BROWSER-SETUP.html"; Description: "How to enable the browser extension"; Flags: postinstall shellexec nowait skipifsilent
 
 [UninstallDelete]
 Type: files; Name: "{app}\history.json"

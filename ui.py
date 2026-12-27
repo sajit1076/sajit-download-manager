@@ -30,6 +30,7 @@ class MainWindow:
                                ("Clear completed", self.clear_completed),
                                ("Clear whole list", self.clear_all))),
                 ("Options", (("Settings", self.settings_dialog), ("Update Tools", self.update_tools))
+                 + ((("Add to browser", self.open_guide),) if self.has_guide() else ())
                  + ((("Add to Firefox", self.add_to_firefox),) if firefox.XPI.exists() else ())),
                 ("Help", (("Contact on Telegram", lambda: webbrowser.open(CONTACT)),
                           ("Check for Update", lambda: self.check_update(True)), None,

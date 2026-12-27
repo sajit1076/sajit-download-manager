@@ -13,6 +13,27 @@ Free, open source (MIT) download manager for Windows and Mac (beta).
 
 **Install:** [Windows](#install-on-windows) | [Mac (beta)](#install-on-mac-beta)
 
+# After installing: add SDM to your browser
+SDM does not get its browser button by itself. **It takes one minute and is needed only once.**
+From version 3.8.1 SDM opens a page with these steps and Copy buttons at its first start (later: SDM > **Options > Add to browser**).
+
+**Chrome, Edge, Brave on Windows**
+
+1. Open a new tab, paste this address and press Enter (Edge: `edge://extensions`, Brave: `brave://extensions`):
+   ```
+   chrome://extensions
+   ```
+2. Turn on **Developer mode** (Chrome and Brave: top right, Edge: left side).
+3. Click **Load unpacked**.
+4. Paste this in the **Folder** box at the bottom of the window and click **Select Folder**:
+   ```
+   %LOCALAPPDATA%\Programs\SDM\extension
+   ```
+5. Refresh the pages that are already open, point at a video and click **Download video**.
+
+**Firefox on Windows:** SDM asks by itself. Click **Add to Firefox**, then **Add**.
+**Mac:** see step 5 of [Install on Mac](#install-on-mac-beta).
+
 ## Install on Windows
 **Easy way:** open PowerShell (Start menu, type `PowerShell`), paste this and press Enter:
 
@@ -21,13 +42,15 @@ irm https://raw.githubusercontent.com/sajit1076/sajit-download-manager/main/inst
 ```
 
 It downloads the latest `SDM-Setup.exe` from Releases, checks its SHA-256 (when GitHub provides it) and installs it.
+Then [add SDM to your browser](#after-installing-add-sdm-to-your-browser).
 
 **By hand:**
 1. Download `SDM-Setup.exe` from the [Releases page](https://github.com/sajit1076/sajit-download-manager/releases/latest) and open it.
 2. If Windows shows "Windows protected your PC", click **More info > Run anyway**.
 3. Follow the steps. The first time, SDM downloads yt-dlp, FFmpeg and Deno.
 
-SDM is not code signed yet, so Smart App Control can still block it.
+SDM is not code signed yet, so Smart App Control can still block it. If it blocks only FFmpeg, SDM (from 3.8.1) joins
+the video and sound of MP4 videos itself, and saves MP3 downloads as `.m4a`.
 
 **From the source code:** double-click `START.bat`.
 
@@ -66,17 +89,12 @@ Good to know:
 - Remove: quit SDM, move it to the Trash and delete `~/Library/Application Support/SDM`.
 - Not in the Mac version yet: menu bar icon, turning the computer off after downloads, the Firefox add-on.
 
-## Browser extension on Windows
-- **Firefox:** SDM sees Firefox and asks once to add the extension: click **Add to Firefox**, then **Add** in Firefox. Later: SDM > **Options** > **Add to Firefox**.
-- **Edge:** once the extension is in Edge Add-ons, Edge asks to turn it on. Until then, add it by hand.
-  The Edge Add-ons version does nothing on YouTube.
-- **Chrome, Brave:** add it by hand.
-
-By hand:
-1. Open `chrome://extensions`, turn on **Developer mode**, **Load unpacked**, choose `extension`.
-2. Point at a video and click **Download video** for the best quality, or the arrow for all qualities.
-3. File downloads open the **Download File Info** dialog.
-4. After an update of SDM, click the reload arrow on the SDM extension once.
+## Using the browser extension
+How to add it: [After installing](#after-installing-add-sdm-to-your-browser).
+- Point at a video and click **Download video** for the best quality, or the arrow for all qualities.
+- File downloads open the **Download File Info** dialog.
+- After an update of SDM, open the extensions page and click the reload arrow on SDM once.
+- **Firefox:** if SDM did not ask, use SDM > **Options > Add to Firefox**.
 
 **Login files and hidden videos (off until you turn it on):** click the SDM button in the browser's toolbar >
 **Turn on**. SDM then gets the cookies of the site you download from. They go only to SDM on your computer, are never
@@ -116,6 +134,8 @@ Download it only from the [Releases page](https://github.com/sajit1076/sajit-dow
 ## Privacy Policy
 
 Sajit Download Manager does not collect, store, or transmit any personal data, usage analytics, or telemetry. This program will not transfer any information to other networked systems unless specifically requested by the user (downloading user-specified URLs), or required for its documented functionality (downloading `yt-dlp`, `FFmpeg`, and `Deno` on first run, and checking GitHub Releases for application updates).
+
+The browser extension sends links, page titles and page addresses of what you download only to SDM on your own computer (127.0.0.1). If you click **Turn on**, it also sends the cookies of the site you download from, for that download only. Nothing is sent to the developer or to anyone else.
 
 ## License
 

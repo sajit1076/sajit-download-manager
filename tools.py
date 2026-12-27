@@ -15,8 +15,9 @@ if MAC:
 TOOLS = DATA / "tools"
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 YTDLP = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/"
-FFMPEG = ("https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/"
-          "ffmpeg-master-latest-win64-gpl.zip")
+# a fixed version that many people use: Smart App Control blocks unsigned files that Microsoft does not know
+FFMPEG = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip"
+FFMPEG_SHA256 = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
 DENO = ("https://github.com/denoland/deno/releases/latest/download/"
         "deno-x86_64-pc-windows-msvc.zip")
 MAC_CPU = "arm64" if platform.machine() == "arm64" else "x64"
@@ -37,6 +38,33 @@ def tool(name):
 
 def ready():
     return all(tool(n).exists() for n in ("yt-dlp", "ffmpeg", "deno"))
+
+
+_runs = None
+
+
+def ffmpeg_runs():
+    """Does Windows let ffmpeg.exe run? Asked once, because Windows shows a message each time it blocks it."""
+    global _runs
+    if _runs is None:
+        try:
+            _runs = not subprocess.run([str(tool("ffmpeg")), "-version"], stdin=subprocess.DEVNULL, timeout=60,
+                                       capture_output=True, creationflags=NOWIN).returncode
+        except (OSError, subprocess.SubprocessError):
+            _runs = False
+    return _runs
+
+
+def smart_app_control():
+    """Is Windows' Smart App Control on? (2 = it only watches)"""
+    if os.name != "nt":
+        return False
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\CI\Policy") as key:
+            return winreg.QueryValueEx(key, "VerifiedAndReputablePolicyState")[0] == 1
+    except OSError:
+        return False
 
 
 def fetch(url, dest, progress):
@@ -64,6 +92,7 @@ def unzip_only(archive, names):
 
 def install(report):
     """report(label, done, total, speed)"""
+    global _runs
     TOOLS.mkdir(exist_ok=True)
     step = lambda label: lambda d, t, s: report(label, d, t, s)
     new, sums = TOOLS / "yt-dlp.new", TOOLS / "SHA256SUMS"
@@ -79,14 +108,19 @@ def install(report):
     sums.unlink()
     if MAC:
         return install_mac(step)
-    for label, url, names in (("File 2 of 3: FFmpeg", FFMPEG, {"ffmpeg.exe", "ffprobe.exe"}),
-                              ("File 3 of 3: Deno", DENO, {"deno.exe"})):
-        if all((TOOLS / n).exists() for n in names):
+    for label, url, names, digest in (
+            ("File 2 of 3: FFmpeg", FFMPEG, {"ffmpeg.exe", "ffprobe.exe"}, FFMPEG_SHA256),
+            ("File 3 of 3: Deno", DENO, {"deno.exe"}, "")):
+        if all((TOOLS / n).exists() for n in names) and (names == {"deno.exe"} or ffmpeg_runs()):
             continue
         archive = TOOLS / "temp.zip"
         fetch(url, archive, step(label))
+        if digest and hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
+            archive.unlink()
+            raise IOError("the checksum does not match, please try again")
         unzip_only(archive, names)
         archive.unlink()
+        _runs = None
 
 
 def install_mac(step):

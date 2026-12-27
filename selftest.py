@@ -1,7 +1,7 @@
 """SDM --self-test: checks the built app without a person. Used by GitHub Actions."""
 import os, shutil, subprocess, tempfile, time
 from pathlib import Path
-import dialogs, engine, media, tools
+import dialogs, engine, media, mp4, tools
 
 
 def check_tools():
@@ -24,6 +24,27 @@ def check_download(temp):
     print("ok download and MP3", flush=True)
 
 
+def check_join(temp):
+    """The same video joined by FFmpeg and by SDM itself, for computers where Windows blocks FFmpeg."""
+    video, sound, final = temp / "v.mp4", temp / "s.m4a", temp / "joined.mp4"
+    job = media.Job()
+    media.run_ffmpeg(job, ["-f", "lavfi", "-i", "testsrc=duration=3", "-pix_fmt", "yuv420p", "-movflags",
+                           "frag_keyframe+empty_moov+default_base_moof", str(video)])
+    media.run_ffmpeg(job, ["-f", "lavfi", "-i", "sine=duration=3", str(sound)])
+    assert mp4.join(video, sound, final)
+
+    def packets(file, kind):
+        out = subprocess.run([str(tools.tool("ffprobe")), "-v", "error", "-select_streams", kind, "-show_entries",
+                              "packet=pts_time,data_hash", "-show_data_hash", "md5", "-of", "csv=p=0", str(file)],
+                             capture_output=True, text=True, check=True).stdout.split()
+        assert len(out) > 50, out
+        rows = [line.split(",") for line in out]
+        return [(round(float(time) - float(rows[0][0]), 3), data) for time, data in rows]
+    assert packets(final, "v") == packets(video, "v"), "the video was changed"
+    assert packets(final, "a") == packets(sound, "a"), "the sound was changed"
+    print("ok joining without FFmpeg", flush=True)
+
+
 def check_cancel():
     job = media.Job()
     job.proc = subprocess.Popen([str(tools.tool("ffmpeg")), "-loglevel", "error", "-re", "-f", "lavfi",
@@ -38,7 +59,7 @@ def check_cancel():
 def check_windows(App, temp):
     app, errors = App(), []
     app.report_callback_exception = lambda *e: errors.append(e)
-    app.offer_firefox = lambda: None
+    app.offer_firefox = app.first_guide = lambda: None
     app.update()
     assert app.table.winfo_ismapped() and app.icons, "the main window is not complete"
     app.settings_dialog()
@@ -65,6 +86,7 @@ def run(App):
     try:
         check_tools()
         check_download(temp)
+        check_join(temp)
         check_cancel()
         check_windows(App, temp)
     finally:

@@ -1,10 +1,11 @@
 """Video pages: list qualities with yt-dlp, download with our engine, merge with FFmpeg."""
 import contextlib, hashlib, json, os, re, shutil, signal, subprocess, tempfile, threading, time
 from pathlib import Path
-import engine
-from tools import TOOLS, NOWIN, tool
+import engine, mp4
+from tools import TOOLS, NOWIN, ffmpeg_runs, smart_app_control, tool
 
 GROUP = {"creationflags": NOWIN} if os.name == "nt" else {"start_new_session": True}
+NO_MP3 = "Complete as .m4a, Windows blocks FFmpeg"
 _cache = {}
 _locks = {}
 
@@ -191,6 +192,19 @@ def run_ffmpeg(job, args):
         raise IOError("FFmpeg could not join the files")
 
 
+def join(job, video, sound, final):
+    """One file from both. When Windows blocks FFmpeg, SDM does it itself."""
+    if smart_app_control() or not ffmpeg_runs():
+        try:
+            if not mp4.join(video, sound, final, job.stop.is_set):
+                raise engine.Stopped
+            return
+        except mp4.Unsupported as e:
+            if not ffmpeg_runs():
+                raise IOError(f"Windows blocks FFmpeg, and SDM could not join this video itself ({e})") from None
+    run_ffmpeg(job, ["-i", str(video), "-i", str(sound), "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", str(final)])
+
+
 def temp_dir(url, choice_id, folder):
     return Path(folder) / (".sdm_" + hashlib.sha1((url + choice_id).encode()).hexdigest()[:10])
 
@@ -216,13 +230,14 @@ def engine_download(job, url, choice, title, folder, conns, kbps, auth=None):
         job.info.pop("stream")
     job.info.update(total=job.info["base"], status="Joining video and audio...")
     kind = choice["kind"]
+    if kind == "mp3" and not ffmpeg_runs():
+        kind, job.info["note"] = "audio", NO_MP3
     ext = "mp3" if kind == "mp3" else choice["audio"]["ext"] if kind == "audio" else "mp4"
     final = engine.unique(Path(folder) / engine.safe_name(f"{title}.{ext}"))
     if kind == "mp3":
         run_ffmpeg(job, ["-i", str(files[0]), "-vn", "-codec:a", "libmp3lame", "-q:a", "2", str(final)])
     elif len(files) == 2:
-        run_ffmpeg(job, ["-i", str(files[0]), "-i", str(files[1]), "-map", "0:v:0",
-                         "-map", "1:a:0", "-c", "copy", str(final)])
+        join(job, *files, final)
     else:
         files[0].replace(final)
     shutil.rmtree(temp, ignore_errors=True)
@@ -237,6 +252,11 @@ def ytdlp_download(job, url, choice_id, folder, conns, kbps, playlist, auth=None
         height = f"[height<={choice_id[1:]}]" if choice_id[1:].isdigit() else ""
         select = ["-f", f"bv*{height}+ba/b{height}/b", "--merge-output-format", "mp4",
                   "-S", "res,vcodec:h264,acodec:m4a"]
+    blocked = not ffmpeg_runs()
+    if blocked and choice_id in ("audio", "mp3"):
+        select = ["-f", "ba[ext=m4a]/ba/b"]
+    elif blocked:  # yt-dlp leaves both files, SDM joins them
+        select[1] = f"bv*{height}[ext=mp4][protocol^=http]+ba[ext=m4a][protocol^=http]/b{height}/b"
     cmd = base_command() + select + [
         "--newline", "--progress", "--no-quiet", "-N", "1" if kbps else str(min(conns, 8)),
         "--yes-playlist" if playlist else "--no-playlist",
@@ -248,7 +268,10 @@ def ytdlp_download(job, url, choice_id, folder, conns, kbps, playlist, auth=None
         cmd += ["--limit-rate", f"{kbps}K"]
     job.info.clear()
     with login(auth, stream, cookies) as options:
-        return run_ytdlp(job, cmd + options + ["--", url])
+        final = run_ytdlp(job, cmd + options + ["--", url], blocked)
+    if blocked and choice_id == "mp3":
+        job.info["note"] = NO_MP3
+    return final
 
 
 def output_name(folder, title):
@@ -263,13 +286,13 @@ def output_name(folder, title):
     return name.replace("%", "%%") + ".%(ext)s"
 
 
-def run_ytdlp(job, cmd):
+def run_ytdlp(job, cmd, blocked=False):
     job.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
                                 **GROUP)
     if job.stop.is_set():
         job.cancel()
-    final, error = None, ""
+    final, error, parts = None, "", {}
     for line in job.proc.stdout:
         line = line.strip()
         if line.startswith("SDM|"):
@@ -278,6 +301,9 @@ def run_ytdlp(job, cmd):
             job.info.update(got=done, total=total)
         elif line.startswith("FILE|"):
             final = Path(line[5:])
+        elif blocked and (part := re.match(r"\[download\] (?:Destination: )?((.+)\.f[\w-]+\.(mp4|m4a))"
+                                           r"(?: has already been downloaded)?$", line)):
+            parts.setdefault(part[2], {})[part[3]] = Path(part[1])
         elif line.startswith("ERROR"):
             error = line
         elif line.startswith("[Merger]") or line.startswith("[ExtractAudio]"):
@@ -285,7 +311,16 @@ def run_ytdlp(job, cmd):
     if job.proc.wait() or not final:
         if job.stop.is_set():
             raise engine.Stopped
+        if blocked and "Requested format" in error:
+            error = "This video needs FFmpeg, which Windows blocks on this PC (Smart App Control)"
         raise IOError(error or "Download failed")
+    for name, both in parts.items():
+        if len(both) == 2 and all(p.exists() for p in both.values()):
+            job.info["status"] = "Joining video and audio..."
+            final = engine.unique(Path(name + ".mp4"))
+            join(job, both["mp4"], both["m4a"], final)
+            for p in both.values():
+                p.unlink()
     return final
 
 
@@ -295,7 +330,7 @@ def save_subtitles(url, code, final, auth=None):
     with login(auth) as options:
         subprocess.run(base_command() + options + [
             "--no-playlist", "--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", re.escape(code),
-            "--convert-subs", "srt", "-P", str(final.parent), "-o", final.stem.replace("%", "%%") + ".%(ext)s",
+            *(("--convert-subs", "srt") if ffmpeg_runs() else ("--sub-format", "srt/best")), "-P", str(final.parent), "-o", final.stem.replace("%", "%%") + ".%(ext)s",
             "--", url], stdin=subprocess.DEVNULL, capture_output=True, timeout=120, creationflags=NOWIN)
     return bool(set(final.parent.glob("*.srt")) - before)
 

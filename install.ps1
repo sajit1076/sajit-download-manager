@@ -27,15 +27,17 @@ function Install-SDM {
 
         Write-Host 'Installing (SDM will also start with Windows; you can turn that off in Task Manager > Startup apps)...'
         try {
-            $run = Start-Process $setup -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+            $run = Start-Process $setup -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+            $null = $run.Handle  # keeps the exit code
+            $run.WaitForExit()   # -Wait would also wait until SDM itself is closed
         } catch {
             throw "Windows did not start the installer: $($_.Exception.Message) SDM is not code signed yet, so Smart App Control can block it."
         }
         if ($run.ExitCode -ne 0) { throw "The installer stopped with code $($run.ExitCode)." }
 
-        Write-Host 'SDM is installed.' -ForegroundColor Green
-        $guide = Join-Path $env:LOCALAPPDATA 'Programs\SDM\BROWSER-SETUP.html'
-        if (Test-Path $guide) { Invoke-Item $guide }
+        Write-Host 'SDM is installed and opens now.' -ForegroundColor Green
+        Write-Host 'Last step: add SDM to your browser. The page that opens in your browser shows how.' -ForegroundColor Green
+        Write-Host "The folder of the extension: $(Join-Path $env:LOCALAPPDATA 'Programs\SDM\extension')"
     } catch {
         Write-Host "SDM was not installed. $($_.Exception.Message)" -ForegroundColor Red
     } finally {

@@ -10,6 +10,7 @@ from tools import APP, DATA, MAC, NOWIN
 FILE_EXT = {e for group in engine.CATEGORIES.values() for e in group.split()}
 CATEGORIES = list(engine.CATEGORIES) + ["Others"]
 SETTINGS = DATA / "settings.json"
+GUIDE = APP / "BROWSER-SETUP.html"
 RETRY = (5, 15, 30, 60, 120, 300, 300, 300)  # seconds before each new try
 
 
@@ -47,6 +48,7 @@ class App(ui.MainWindow, tk.Tk):
         self.offer = self.firefox_offer = None
         self.firefox_asked = saved.get("firefox_asked", "")  # the extension version we asked about
         self.extensions = [i for i in saved.get("extensions", []) if host.valid_id(str(i))]
+        self.guide_shown = saved.get("guide_shown", bool(self.extensions))
         self.limiter = engine.Limiter(0)  # shared by all downloads
         self.base = tk.StringVar(value=saved.get("base", str(Path.home() / "Downloads")))
         self.quality = tk.StringVar(value=saved.get("quality", "720p"))
@@ -77,6 +79,7 @@ class App(ui.MainWindow, tk.Tk):
         gc.disable()  # closed windows must be cleaned up by this thread, never by a download thread
         self.after(10000, self.clean_up)
         self.after(3000, self.auto_check)
+        self.after(1500, lambda: self.first_guide())
         self.after(6000, self.offer_firefox)
         self.tray = tray.start(self.ui, self.show_window, self.close)
         if MAC:  # a click on the Dock icon, a sdm: link, and Command-Q
@@ -95,7 +98,7 @@ class App(ui.MainWindow, tk.Tk):
     def save_settings(self):
         data = dict(folders=self.folders, base=self.base.get(), quality=self.quality.get(),
                     conns=self.conns.get(), show_complete=self.show_complete.get(),
-                    firefox_asked=self.firefox_asked, extensions=self.extensions, dark=self.dark.get(),
+                    firefox_asked=self.firefox_asked, guide_shown=self.guide_shown, extensions=self.extensions, dark=self.dark.get(),
                     limit=self.limit.get(), together=self.together.get(), subs=self.subs)
         try:
             SETTINGS.write_text(json.dumps(data), encoding="utf-8")
@@ -123,6 +126,26 @@ class App(ui.MainWindow, tk.Tk):
             self.extensions = (self.extensions + [extension])[-10:]
             self.save_settings()
             self.register_browsers()
+
+    def first_guide(self):
+        """After every kind of installation, once: how to add the extension."""
+        if self.guide_shown or self.extensions or not self.has_guide() or not getattr(sys, "frozen", False):
+            return
+        if self.state() != "normal":  # started with Windows, wait until somebody opens SDM
+            self.after(3000, self.first_guide)
+            return
+        self.guide_shown = True
+        self.save_settings()
+        self.open_guide()
+
+    def has_guide(self):
+        return os.name == "nt" and GUIDE.exists()
+
+    def open_guide(self):
+        try:
+            os.startfile(GUIDE)
+        except OSError as e:
+            messagebox.showerror("Browser", f"Open this file in your browser:\n{GUIDE}\n\n{e}")
 
     # ---- adding downloads
     def add_url_box(self):
@@ -564,6 +587,9 @@ class App(ui.MainWindow, tk.Tk):
             try:
                 tools.install(report)
                 message = "All required files are ready."
+                if not tools.ffmpeg_runs():
+                    message += ("\n\nWindows blocks FFmpeg on this PC (Smart App Control). "
+                                "Videos still work. MP3 downloads are saved as .m4a.")
             except Exception as e:
                 message = f"Could not download the files: {e}"
 
@@ -571,7 +597,7 @@ class App(ui.MainWindow, tk.Tk):
                 self.installing = False
                 if self.setup.winfo_exists():
                     self.setup.destroy()
-                self.status.set(message)
+                self.status.set(message.split("\n")[0])
                 messagebox.showinfo("Update Tools", message)
             self.ui.put(end)
         threading.Thread(target=job, daemon=True).start()
