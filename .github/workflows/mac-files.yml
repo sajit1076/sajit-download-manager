@@ -1,0 +1,40 @@
+name: Add the Mac files to a release
+
+# For when the Mac part of "Publish a release" failed: builds and tests the Mac version of this branch
+# and adds it to the release that has the number in version.txt. The Windows file stays as it is.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  mac:
+    uses: ./.github/workflows/mac.yml
+
+  mac-user:
+    needs: mac
+    uses: ./.github/workflows/mac-user.yml
+
+  publish-mac:
+    needs: mac-user
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: SDM-mac-*
+          path: files
+          merge-multiple: true
+
+      - name: Add the Mac files to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l files
+          gh release upload "v$(tr -d '[:space:]' < version.txt)" --clobber \
+            files/SDM-mac-arm64.dmg files/SDM-mac-x64.dmg

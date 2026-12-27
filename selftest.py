@@ -1,5 +1,5 @@
 """SDM --self-test: checks the built app without a person. Used by GitHub Actions."""
-import os, shutil, subprocess, tempfile, time
+import os, re, shutil, subprocess, tempfile, time
 from pathlib import Path
 import dialogs, engine, media, mp4, tools
 
@@ -36,10 +36,10 @@ def check_join(temp):
     def packets(file, kind):
         out = subprocess.run([str(tools.tool("ffprobe")), "-v", "error", "-select_streams", kind, "-show_entries",
                               "packet=pts_time,data_hash", "-show_data_hash", "md5", "-of", "csv=p=0", str(file)],
-                             capture_output=True, text=True, check=True).stdout.split()
+                             capture_output=True, text=True, check=True).stdout.splitlines()
         assert len(out) > 50, out
-        rows = [line.split(",") for line in out]
-        return [(round(float(time) - float(rows[0][0]), 3), data) for time, data in rows]
+        rows = [(float(line.split(",")[0]), re.search(r"MD5:\w+", line)[0]) for line in out]  # FFmpeg 6 adds columns
+        return [(round(time - rows[0][0], 3), data) for time, data in rows]
     assert packets(final, "v") == packets(video, "v"), "the video was changed"
     assert packets(final, "a") == packets(sound, "a"), "the sound was changed"
     print("ok joining without FFmpeg", flush=True)
