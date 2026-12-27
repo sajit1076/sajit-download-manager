@@ -11,6 +11,7 @@ FILE_EXT = {e for group in engine.CATEGORIES.values() for e in group.split()}
 CATEGORIES = list(engine.CATEGORIES) + ["Others"]
 SETTINGS = DATA / "settings.json"
 GUIDE = APP / "BROWSER-SETUP.html"
+EXTENSION_UPDATE = DATA / "extension-update.html"  # SDM writes it
 RETRY = (5, 15, 30, 60, 120, 300, 300, 300)  # seconds before each new try
 
 
@@ -46,9 +47,12 @@ class App(ui.MainWindow, tk.Tk):
         self.running = self.installing = False
         self.last_clip = ""
         self.offer = self.firefox_offer = None
+        self.release = None  # a newer SDM
+        self.update_waits = self.getting_tools = False
         self.firefox_asked = saved.get("firefox_asked", "")  # the extension version we asked about
         self.extensions = [i for i in saved.get("extensions", []) if host.valid_id(str(i))]
         self.guide_shown = saved.get("guide_shown", bool(self.extensions))
+        self.extension_version = saved.get("extension_version", "")  # of the extension that SDM showed the user
         self.limiter = engine.Limiter(0)  # shared by all downloads
         self.base = tk.StringVar(value=saved.get("base", str(Path.home() / "Downloads")))
         self.quality = tk.StringVar(value=saved.get("quality", "720p"))
@@ -78,7 +82,7 @@ class App(ui.MainWindow, tk.Tk):
         self.after(200, self.poll)
         gc.disable()  # closed windows must be cleaned up by this thread, never by a download thread
         self.after(10000, self.clean_up)
-        self.after(3000, self.auto_check)
+        self.after(500, lambda: self.auto_check())
         self.after(1500, lambda: self.first_guide())
         self.after(6000, self.offer_firefox)
         self.tray = tray.start(self.ui, self.show_window, self.close)
@@ -88,8 +92,6 @@ class App(ui.MainWindow, tk.Tk):
             self.createcommand("::tk::mac::Quit", self.close)
         if "--minimized" in sys.argv:
             self.hide()
-        elif (os.name == "nt" or MAC) and not tools.ready():
-            self.after(500, self.update_tools)
 
     # ---- settings
     def folder_for(self, category):
@@ -98,7 +100,8 @@ class App(ui.MainWindow, tk.Tk):
     def save_settings(self):
         data = dict(folders=self.folders, base=self.base.get(), quality=self.quality.get(),
                     conns=self.conns.get(), show_complete=self.show_complete.get(),
-                    firefox_asked=self.firefox_asked, guide_shown=self.guide_shown, extensions=self.extensions, dark=self.dark.get(),
+                    firefox_asked=self.firefox_asked, guide_shown=self.guide_shown,
+                    extension_version=self.extension_version, extensions=self.extensions, dark=self.dark.get(),
                     limit=self.limit.get(), together=self.together.get(), subs=self.subs)
         try:
             SETTINGS.write_text(json.dumps(data), encoding="utf-8")
@@ -128,24 +131,40 @@ class App(ui.MainWindow, tk.Tk):
             self.register_browsers()
 
     def first_guide(self):
-        """After every kind of installation, once: how to add the extension."""
-        if self.guide_shown or self.extensions or not self.has_guide() or not getattr(sys, "frozen", False):
+        """How to add the extension, once after every kind of installation.
+
+        After an SDM update that also changed the extension: how to update that.
+        """
+        newest = firefox.version(folder=APP / "extension")
+        first = not self.guide_shown and not self.extensions
+        changed = bool(newest) and newest != self.extension_version
+        if not (first or changed) or not self.has_guide() or not getattr(sys, "frozen", False):
             return
         if self.state() != "normal":  # started with Windows, wait until somebody opens SDM
             self.after(3000, self.first_guide)
             return
-        self.guide_shown = True
+        self.guide_shown, self.extension_version = True, newest
         self.save_settings()
-        self.open_guide()
+        if first:
+            self.open_guide()
+        elif self.extensions:
+            self.open_extension_update(newest)
+
+    def open_extension_update(self, version):
+        """Windows drops the part after # when it opens a file, so a small page passes it on."""
+        EXTENSION_UPDATE.write_text('<!doctype html><meta charset="utf-8"><title>Update the SDM extension</title>'
+                                    f'<script>location.replace("{GUIDE.name}#update={version}")</script>',
+                                    encoding="utf-8")
+        self.open_guide(EXTENSION_UPDATE)
 
     def has_guide(self):
         return os.name == "nt" and GUIDE.exists()
 
-    def open_guide(self):
+    def open_guide(self, page=GUIDE):
         try:
-            os.startfile(GUIDE)
+            os.startfile(page)
         except OSError as e:
-            messagebox.showerror("Browser", f"Open this file in your browser:\n{GUIDE}\n\n{e}")
+            messagebox.showerror("Browser", f"Open this file in your browser:\n{page}\n\n{e}")
 
     # ---- adding downloads
     def add_url_box(self):
@@ -167,6 +186,7 @@ class App(ui.MainWindow, tk.Tk):
                               auth=auth, quiet=True)
             if not later:
                 self.running = True
+                self.after(1500, self.offer_update)
         dialogs.Links(self, links, done)
 
     def quick(self, request):
@@ -177,6 +197,7 @@ class App(ui.MainWindow, tk.Tk):
                       choice, "", "waiting", auth=request["auth"], stream=request["stream"],
                       title=request["title"] if request["stream"] else "", subs=self.known_subs(request["url"]))
         self.running = True
+        self.after(1500, self.offer_update)
 
     def known_subs(self, url):
         """The last chosen subtitle language, if this video has it."""
@@ -220,6 +241,7 @@ class App(ui.MainWindow, tk.Tk):
                 self.save_settings()
             if not result["later"]:
                 self.running = True
+                self.after(1500, self.offer_update)
                 if len(self.jobs) >= self.at_once():
                     self.status.set("Added to the queue")
 
@@ -484,6 +506,7 @@ class App(ui.MainWindow, tk.Tk):
 
     # ---- app updates
     def auto_check(self):
+        self.update_tools()
         self.check_update(False)
         self.after(6 * 3600 * 1000, self.auto_check)  # again every 6 hours
 
@@ -501,27 +524,38 @@ class App(ui.MainWindow, tk.Tk):
                 release, error = None, str(e)
 
             def show():
-                if release:
-                    self.offer_update(release)
+                if not error:
+                    self.release = release
+                if release and (asked or self.state() == "normal"):  # hidden: when it is opened, or at a download
+                    self.offer_update()
                 elif asked:
                     messagebox.showinfo("Update", f"Could not check: {error}" if error
                                         else "You have the latest version.")
             self.ui.put(show)
         threading.Thread(target=job, daemon=True).start()
 
-    def offer_update(self, release):
-        if self.installing or (self.offer and self.offer.winfo_exists()):
+    def offer_update(self):
+        """Each time SDM is opened and at each new download, until the user updates."""
+        if not self.release or self.installing or self.update_waits or (self.offer and self.offer.winfo_exists()):
             return
-        self.offer = dialogs.UpdateOffer(self, release, lambda: self.install_update(release))
+        release = self.release
+        self.offer = dialogs.UpdateOffer(self, release, lambda: self.install_update(release), update.read("version.txt"))
+
+    def busy(self):
+        return bool(self.jobs or self.installing or ((self.running or self.start_at) and any(
+            item["state"] == "waiting" for item in self.items.values())))
 
     def install_update(self, release):
         if MAC:  # the user drags the new SDM.app to Applications
             webbrowser.open(update.page())
             return
-        if self.jobs or self.installing:
-            messagebox.showinfo("Please wait", "Stop the running download first, "
-                                "then click Check for Update.")
+        if self.busy():
+            if not self.update_waits:
+                self.update_waits = True
+                messagebox.showinfo("Update SDM", "Your downloads go on. SDM updates itself when they are finished.")
+            self.after(3000, lambda: self.install_update(release))
             return
+        self.update_waits = False
         self.installing, self.setup = True, dialogs.Setup(self)
         self.setup.title("Downloading update")
 
@@ -575,30 +609,40 @@ class App(ui.MainWindow, tk.Tk):
 
     # ---- tools, clipboard, main loop
     def update_tools(self):
-        if self.jobs or self.installing:
-            messagebox.showinfo("Please wait", "Stop the running download first.")
+        """By itself at every start. Only the first time, when they are missing, with a window."""
+        if not (os.name == "nt" or MAC) or self.installing or self.getting_tools:
             return
-        self.installing, self.setup = True, dialogs.Setup(self)
+        self.getting_tools, first = True, not tools.ready()
+        window = first and self.state() == "normal"
+        if window:
+            self.installing, self.setup = True, dialogs.Setup(self)
 
         def report(*values):
-            self.ui.put(lambda: self.setup.winfo_exists() and self.setup.show(*values))
+            if window:
+                self.ui.put(lambda: self.setup.winfo_exists() and self.setup.show(*values))
 
         def job():
             try:
                 tools.install(report)
-                message = "All required files are ready."
-                if not tools.ffmpeg_runs():
-                    message += ("\n\nWindows blocks FFmpeg on this PC (Smart App Control). "
-                                "Videos still work. MP3 downloads are saved as .m4a.")
+                error = ""
             except Exception as e:
-                message = f"Could not download the files: {e}"
+                error = f"Could not download the files: {e}\n\nSDM tries again in a minute."
+            message = error or "All required files are ready."
+            if window and not error and not tools.ffmpeg_runs():
+                message += ("\n\nWindows blocks FFmpeg on this PC (Smart App Control). "
+                            "Videos still work. MP3 downloads are saved as .m4a.")
 
             def end():
-                self.installing = False
-                if self.setup.winfo_exists():
-                    self.setup.destroy()
-                self.status.set(message.split("\n")[0])
-                messagebox.showinfo("Update Tools", message)
+                self.getting_tools = False
+                if error and not tools.ready():
+                    self.after(60000, self.update_tools)
+                if window:
+                    self.installing = False
+                    if self.setup.winfo_exists():
+                        self.setup.destroy()
+                    self.status.set(message.split("\n")[0])
+                    messagebox.showinfo("SDM", message)
+                    self.offer_update()
             self.ui.put(end)
         threading.Thread(target=job, daemon=True).start()
 
@@ -662,6 +706,7 @@ class App(ui.MainWindow, tk.Tk):
     def show_window(self):
         self.deiconify()
         dialogs.front(self)
+        self.after(700, self.offer_update)
 
     def close(self):
         """Really exit (Tasks > Exit, or Exit on the tray icon)."""

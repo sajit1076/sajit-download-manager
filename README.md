@@ -93,7 +93,7 @@ Good to know:
 How to add it: [After installing](#after-installing-add-sdm-to-your-browser).
 - Point at a video and click **Download video** for the best quality, or the arrow for all qualities.
 - File downloads open the **Download File Info** dialog.
-- After an update of SDM, open the extensions page and click the reload arrow on SDM once.
+- When an update also changes the extension, SDM opens a page that shows how to update it (click its reload arrow).
 - **Firefox:** if SDM did not ask, use SDM > **Options > Add to Firefox**.
 
 **Login files and hidden videos (off until you turn it on):** click the SDM button in the browser's toolbar >
@@ -113,7 +113,8 @@ and both `.dmg` files are added when the Mac tests pass.
 
 Firefox: add repository secrets `AMO_KEY` and `AMO_SECRET` (from addons.mozilla.org)
 so the build can get the extension signed. Without them the installer has no Firefox add-on.
-Raise the version in `extension-firefox/manifest.json` whenever that extension changes.
+Whenever the extension changes, set `version` in both `extension/manifest.json` and `extension-firefox/manifest.json`
+to the number in `version.txt`. Do not change it otherwise: SDM then asks the user to update the extension.
 
 Edge: upload `SDM-extension-store.zip` (a workflow artifact) to Edge Add-ons, then put the
 extension ID in `EdgeId` in `installer.iss`.
@@ -121,10 +122,10 @@ extension ID in `EdgeId` in `installer.iss`.
 ## Publishing an update
 1. Put `username/repository` in `repo.txt` (once; the repository must be public).
 2. Raise the number in `version.txt` (for example 3.2).
-3. Write what changed in `RELEASE_NOTES.md` and push the source to GitHub (`BUILD.bat` makes a test build).
+3. Write what changed in `RELEASE_NOTES.md`, one line with `- ` for each point (the update window shows these lines), and push the source to GitHub (`BUILD.bat` makes a test build).
 4. Push a tag with the same number: `git tag v3.2`, then `git push origin v3.2`. GitHub builds and tests SDM for Windows and Mac and publishes the release only if everything passes.
 
-Installed copies show **Update available** within 6 hours or at the next start.
+Installed copies show the update window within 6 hours, at each start and at each new download.
 
 ## Code signing
 
@@ -133,7 +134,7 @@ Download it only from the [Releases page](https://github.com/sajit1076/sajit-dow
 
 ## Privacy Policy
 
-Sajit Download Manager does not collect, store, or transmit any personal data, usage analytics, or telemetry. This program will not transfer any information to other networked systems unless specifically requested by the user (downloading user-specified URLs), or required for its documented functionality (downloading `yt-dlp`, `FFmpeg`, and `Deno` on first run, and checking GitHub Releases for application updates).
+Sajit Download Manager does not collect, store, or transmit any personal data, usage analytics, or telemetry. This program will not transfer any information to other networked systems unless specifically requested by the user (downloading user-specified URLs), or required for its documented functionality (downloading `yt-dlp`, `FFmpeg`, and `Deno` and their updates, and checking GitHub Releases for application updates).
 
 The browser extension sends links, page titles and page addresses of what you download only to SDM on your own computer (127.0.0.1). If you click **Turn on**, it also sends the cookies of the site you download from, for that download only. Nothing is sent to the developer or to anyone else.
 

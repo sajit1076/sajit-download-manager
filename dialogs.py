@@ -2,10 +2,11 @@
 import os, re, subprocess, threading
 import tkinter as tk
 from tkinter import ttk, filedialog
-import engine
+import engine, update
 from tools import MAC
 
 WIDTH, GREEN, BLUE, RED, GREY = 560, "#2e9e44", "#1e73d8", "#d93025", "#dddddd"
+MOST_POINTS = 10  # of the changes in the update window
 
 
 def px(widget, n):
@@ -323,21 +324,45 @@ class Complete(tk.Toplevel):
 
 
 class UpdateOffer(tk.Toplevel):
-    def __init__(self, app, release, install):
+    """What is new. Cancel shows what the user misses, Close leaves it for now."""
+
+    def __init__(self, app, release, install, have):
         super().__init__(app)
-        self.title("Update available")
+        self.release, self.install, self.have = release, install, have
+        self.title("Update SDM")
         self.resizable(False, False)
-        box = ttk.Frame(self, padding=14)
-        box.pack()
-        ttk.Label(box, text=f"A new version of SDM is available: {release['version']}").pack(anchor="w")
-        if release["notes"]:
-            ttk.Label(box, text=release["notes"][:600], wraplength=px(self, 420)).pack(anchor="w", pady=8)
+        self.box = None
+        self.page(f"SDM {release['version']} is here", "What is new and fixed:", "", "Cancel", self.cancel)
+
+    def page(self, title, intro, end, button, command):
+        if self.box:
+            self.box.destroy()
+        self.box = box = ttk.Frame(self, padding=18)
+        box.pack(fill="both")
+        points = update.changes(self.release["notes"])
+        ttk.Label(box, text=title, font=("Segoe UI", 15, "bold")).pack(anchor="w")
+        if points:
+            ttk.Label(box, text=intro).pack(anchor="w", pady=(8, 4))
+        for n, point in enumerate(points[:MOST_POINTS], 1):
+            row = ttk.Frame(box)
+            row.pack(anchor="w", pady=2)
+            ttk.Label(row, text=f"{n}.", width=3, font=("Segoe UI", 10, "bold")).pack(side="left", anchor="n")
+            ttk.Label(row, text=point, font=("Segoe UI", 10, "bold"), wraplength=px(self, 430)).pack(side="left")
+        if len(points) > MOST_POINTS:
+            ttk.Label(box, text=f"and {len(points) - MOST_POINTS} more").pack(anchor="w")
+        if end:
+            ttk.Label(box, text=end, wraplength=px(self, 460)).pack(anchor="w", pady=(10, 0))
         buttons = ttk.Frame(box)
-        buttons.pack(pady=(10, 0))
-        ttk.Button(buttons, text="Open download page" if MAC else "Install Now",
-                   command=lambda: (self.destroy(), install())).pack(side="left", padx=8)
-        ttk.Button(buttons, text="Later", command=self.destroy).pack(side="left", padx=8)
+        buttons.pack(pady=(16, 0))
+        ttk.Button(buttons, text="Open download page" if MAC else "Update Now",
+                   command=lambda: (self.destroy(), self.install())).pack(side="left", padx=8)
+        ttk.Button(buttons, text=button, command=command).pack(side="left", padx=8)
         front(self)
+
+    def cancel(self):
+        self.page("Are you sure?", f"Without SDM {self.release['version']} you miss:",
+                  f"You can go on with SDM {self.have}. SDM asks again the next time you open it or download something.",
+                  "Close", self.destroy)
 
 
 def find_links(text):

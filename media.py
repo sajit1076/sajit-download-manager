@@ -155,7 +155,7 @@ def _lookup(url, auth, stream, cookies, fresh):
     if old and not fresh and time.time() - old[0] < 600:
         return old[1], old[2]
     if not tool("yt-dlp").exists():
-        raise IOError("Video tools are not installed. Click Update Tools first.")
+        raise IOError("SDM is still getting its video tools. Try again in a few minutes.")
     with login(auth, stream, cookies) as options:
         try:
             run = subprocess.run(base_command() + options + ["-J", "--no-playlist", "--", url],

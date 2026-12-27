@@ -1,5 +1,5 @@
 """Downloads yt-dlp, FFmpeg and Deno into the tools folder."""
-import gzip, hashlib, os, platform, shutil, subprocess, sys, time, urllib.request, zipfile
+import gzip, hashlib, os, platform, re, shutil, subprocess, sys, time, urllib.request, zipfile
 from pathlib import Path
 
 # the installed SDM.exe keeps its files next to itself
@@ -18,6 +18,7 @@ YTDLP = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/"
 # a fixed version that many people use: Smart App Control blocks unsigned files that Microsoft does not know
 FFMPEG = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip"
 FFMPEG_SHA256 = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
+DENO_PAGE = "https://github.com/denoland/deno/releases/latest"
 DENO = ("https://github.com/denoland/deno/releases/latest/download/"
         "deno-x86_64-pc-windows-msvc.zip")
 MAC_CPU = "arm64" if platform.machine() == "arm64" else "x64"
@@ -86,61 +87,101 @@ def unzip_only(archive, names):
         for item in z.namelist():
             name = item.rsplit("/", 1)[-1]
             if name in names:
-                with z.open(item) as src, open(TOOLS / name, "wb") as out:
+                with z.open(item) as src, open(TOOLS / (name + ".new"), "wb") as out:
                     shutil.copyfileobj(src, out)
+    archive.unlink()
+    for name in names:
+        put(TOOLS / name)
+
+
+def put(path):
+    """Use the new file. Windows does not allow that while the old one runs, so wait for it."""
+    new = path.with_name(path.name + ".new")
+    if MAC:
+        new.chmod(0o755)
+    for wait in (1, 2, 5, 10, 20, 0):
+        try:
+            return new.replace(path)
+        except PermissionError:
+            if not wait:
+                raise
+            time.sleep(wait)
+
+
+def sha256(path):
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def install(report):
-    """report(label, done, total, speed)"""
-    global _runs
+    """Gets the tools that are missing or old. report(label, done, total, speed)"""
     TOOLS.mkdir(exist_ok=True)
     step = lambda label: lambda d, t, s: report(label, d, t, s)
-    new, sums = TOOLS / "yt-dlp.new", TOOLS / "SHA256SUMS"
-    asset = "yt-dlp_macos" if MAC else "yt-dlp.exe"
-    fetch(YTDLP + asset, new, step("File 1 of 3: yt-dlp"))
+    get_ytdlp(step("File 1 of 3: yt-dlp"))
+    (mac_ffmpeg if MAC else get_ffmpeg)(step("File 2 of 3: FFmpeg"))
+    get_deno(step("File 3 of 3: Deno"))
+
+
+def get_ytdlp(progress):
+    asset, sums = "yt-dlp_macos" if MAC else "yt-dlp.exe", TOOLS / "SHA256SUMS"
     fetch(YTDLP + "SHA2-256SUMS", sums, lambda *a: None)
-    want = next(line.split()[0] for line in sums.read_text().splitlines()
-                if line.split()[-1] == asset)
-    if hashlib.sha256(new.read_bytes()).hexdigest() != want:
+    want = next(line.split()[0] for line in sums.read_text().splitlines() if line.split()[-1] == asset)
+    sums.unlink()
+    path = tool("yt-dlp")
+    if path.exists() and sha256(path) == want:
+        return
+    new = path.with_name(path.name + ".new")
+    fetch(YTDLP + asset, new, progress)
+    if sha256(new) != want:
         new.unlink()
         raise IOError("yt-dlp checksum does not match, please try again")
-    new.replace(tool("yt-dlp"))
-    sums.unlink()
-    if MAC:
-        return install_mac(step)
-    for label, url, names, digest in (
-            ("File 2 of 3: FFmpeg", FFMPEG, {"ffmpeg.exe", "ffprobe.exe"}, FFMPEG_SHA256),
-            ("File 3 of 3: Deno", DENO, {"deno.exe"}, "")):
-        if all((TOOLS / n).exists() for n in names) and (names == {"deno.exe"} or ffmpeg_runs()):
-            continue
-        archive = TOOLS / "temp.zip"
-        fetch(url, archive, step(label))
-        if digest and hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
-            archive.unlink()
-            raise IOError("the checksum does not match, please try again")
-        unzip_only(archive, names)
+    put(path)
+
+
+def get_ffmpeg(progress):
+    """The version above. An older SDM took a new one each day: that stays if Windows lets it run."""
+    global _runs
+    mark, names = TOOLS / "ffmpeg.txt", {"ffmpeg.exe", "ffprobe.exe"}
+    if all((TOOLS / n).exists() for n in names) and (
+            mark.read_text() == FFMPEG_SHA256 if mark.exists() else ffmpeg_runs()):
+        return
+    archive = TOOLS / "temp.zip"
+    fetch(FFMPEG, archive, progress)
+    if sha256(archive) != FFMPEG_SHA256:
         archive.unlink()
-        _runs = None
+        raise IOError("FFmpeg checksum does not match, please try again")
+    unzip_only(archive, names)
+    mark.write_text(FFMPEG_SHA256)  # also when Windows blocks it: do not download it again each time
+    _runs = None
 
 
-def install_mac(step):
-    tool("yt-dlp").chmod(0o755)
+def get_deno(progress):
+    """Only for bigger steps (2.9 to 2.10): it is a large file and yt-dlp needs no more."""
+    if tool("deno").exists():
+        with urllib.request.urlopen(urllib.request.Request(
+                DENO_PAGE, headers={"User-Agent": "SajitDownloadManager"}), timeout=60) as r:
+            newest = re.search(r"/tag/v(\d+)\.(\d+)", r.geturl())
+        run = subprocess.run([str(tool("deno")), "--version"], stdin=subprocess.DEVNULL, capture_output=True,
+                             text=True, timeout=60, creationflags=NOWIN)
+        have = re.search(r"deno (\d+)\.(\d+)", run.stdout)
+        if not newest or not have or [*map(int, newest.groups())] <= [*map(int, have.groups())]:
+            return
+    archive = TOOLS / "temp.zip"
+    fetch(MAC_DENO if MAC else DENO, archive, progress)
+    unzip_only(archive, {tool("deno").name})
+
+
+def mac_ffmpeg(progress):
     archive = TOOLS / "temp.download"
     for name in ("ffmpeg", "ffprobe"):
         if tool(name).exists():
             continue
         asset = f"{name}-darwin-{MAC_CPU}.gz"
-        fetch(MAC_FFMPEG + asset, archive, step(f"File 2 of 3: {name}"))
-        if hashlib.sha256(archive.read_bytes()).hexdigest() != MAC_SHA256[asset]:
+        fetch(MAC_FFMPEG + asset, archive, progress)
+        if sha256(archive) != MAC_SHA256[asset]:
             archive.unlink()
             raise IOError(f"{name} checksum does not match, please try again")
-        new = TOOLS / (name + ".new")
-        with gzip.open(archive) as src, open(new, "wb") as out:
+        with gzip.open(archive) as src, open(TOOLS / (name + ".new"), "wb") as out:
             shutil.copyfileobj(src, out)
-        new.chmod(0o755)
-        new.replace(tool(name))
-    if not tool("deno").exists():
-        fetch(MAC_DENO, archive, step("File 3 of 3: Deno"))
-        unzip_only(archive, {"deno"})
-        tool("deno").chmod(0o755)
-    archive.unlink(missing_ok=True)
+        archive.unlink()
+        put(tool(name))

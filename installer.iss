@@ -76,6 +76,7 @@ Filename: "{app}\SDM.exe"; Description: "Run SDM"; Flags: postinstall nowait ski
 Type: files; Name: "{app}\history.json"
 Type: files; Name: "{app}\settings.json"
 Type: files; Name: "{app}\browser-host*.json"
+Type: files; Name: "{app}\extension-update.html"
 Type: filesandordirs; Name: "{app}\tools"
 
 [Code]

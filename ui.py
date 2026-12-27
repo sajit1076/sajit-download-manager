@@ -29,11 +29,11 @@ class MainWindow:
                                ("Remove from list", self.remove), None,
                                ("Clear completed", self.clear_completed),
                                ("Clear whole list", self.clear_all))),
-                ("Options", (("Settings", self.settings_dialog), ("Update Tools", self.update_tools))
+                ("Options", (("Settings", self.settings_dialog),)
                  + ((("Add to browser", self.open_guide),) if self.has_guide() else ())
                  + ((("Add to Firefox", self.add_to_firefox),) if firefox.XPI.exists() else ())),
                 ("Help", (("Contact on Telegram", lambda: webbrowser.open(CONTACT)),
-                          ("Check for Update", lambda: self.check_update(True)), None,
+                          ("Check for Updates", lambda: self.check_update(True)), None,
                           ("About SDM", self.about)))):
             sub = tk.Menu(menu, tearoff=False)
             for entry in entries:

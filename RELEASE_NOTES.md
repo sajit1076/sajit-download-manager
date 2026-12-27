@@ -1,9 +1,9 @@
-After the update in Chrome, Edge, Brave: open the extensions page and click the reload arrow on SDM once.
-
-- Video and sound are joined in one file even when Windows' Smart App Control blocks FFmpeg
-- SDM opens a page at its first start that shows how to add it to your browser (also: Options > Add to browser)
-- The PowerShell install command finishes at once now
-- FFmpeg is a fixed, tested version instead of a new one each day
+- Fixed: video and sound stay in one file, also when Windows' Smart App Control blocks FFmpeg
+- Fixed: the PowerShell install command finishes at once
+- New: SDM opens a page at its first start that shows how to add it to your browser
+- New: yt-dlp, FFmpeg and Deno update themselves, you do not need to click anything
+- New: the update window shows what is new, and SDM opens a page when the browser extension needs an update too
+- New: the browser extension has the same version number as SDM
 
 Files: Windows SDM-Setup.exe, Mac M1 or newer SDM-mac-arm64.dmg, Mac Intel SDM-mac-x64.dmg
 The Mac files are added here as soon as their own test has passed.

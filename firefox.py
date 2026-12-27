@@ -23,9 +23,11 @@ def program():
     return None
 
 
-def version(xpi=None):
-    """The version of an extension file, "" if it cannot be read."""
+def version(xpi=None, folder=None):
+    """The version of an extension file or folder, "" if it cannot be read."""
     try:
+        if folder:
+            return str(json.loads((folder / "manifest.json").read_text(encoding="utf-8"))["version"])
         with zipfile.ZipFile(xpi or XPI) as z:
             return str(json.loads(z.read("manifest.json"))["version"])
     except (OSError, ValueError, KeyError, zipfile.BadZipFile):

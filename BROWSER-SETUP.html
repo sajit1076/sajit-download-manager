@@ -23,11 +23,27 @@ small { color: #51606f; font-size: 15px }
 [hidden] { display: none !important }
 </style>
 <main>
+<section id="new" hidden>
+<h1>Update the SDM extension</h1>
+<p>SDM is updated, and its browser extension has a new version too. This takes a few seconds.</p>
+</section>
+<section id="intro">
 <h1>One last step: add SDM to your browser</h1>
 <p>SDM is installed. Add its extension once, then you get a <b>Download</b> button on videos and SDM takes your downloads. It takes about a minute.</p>
+</section>
 <nav aria-label="Your browser">
 <button data-for="chrome">Chrome</button><button data-for="edge">Edge</button><button data-for="brave">Brave</button><button data-for="firefox">Firefox</button><button data-for="other">Other</button>
 </nav>
+
+<section class="box" id="update" hidden>
+<ol>
+<li>Copy this address, paste it in a <b>new tab</b> and press Enter.
+<div class="line"><code id="page2">chrome://extensions</code><button class="copy">Copy</button></div></li>
+<li>Find <b>Sajit Download Manager (SDM)</b> and click its round <b>reload arrow</b> <span aria-hidden="true">&#x21bb;</span>.</li>
+<li>Check that it shows version <b id="version"></b>.</li>
+<li><b>Done.</b> Refresh the pages that are already open.</li>
+</ol>
+</section>
 
 <section class="box" id="steps">
 <ol>
@@ -43,7 +59,7 @@ small { color: #51606f; font-size: 15px }
 
 <section class="box" id="firefox" hidden>
 <ol>
-<li>Open SDM. It asks to add the extension: click <b>Add to Firefox</b>. <small>If it does not ask: <b>Options &gt; Add to Firefox</b> in SDM.</small></li>
+<li>Open SDM. It asks to add or update the extension: click <b>Add to Firefox</b> or <b>Update in Firefox</b>. <small>If it does not ask: <b>Options &gt; Add to Firefox</b> in SDM.</small></li>
 <li>Firefox opens and asks again: click <b>Add</b>.</li>
 <li><b>Done.</b> Refresh the pages that are already open.</li>
 </ol>
@@ -57,7 +73,7 @@ small { color: #51606f; font-size: 15px }
 <section class="box">
 <h2>Good to know</h2>
 <p>To see this page again: <b>Options &gt; Add to browser</b> in SDM.</p>
-<p>After an update of SDM, open the extensions page and click the reload arrow on SDM once.</p>
+<p>When an update of SDM also changes the extension, SDM opens a page that shows how to update it.</p>
 <p>For files that need a login and for hidden videos, click the SDM button in the browser's toolbar, then <b>Turn on</b>. The browser asks for access to your sites and their cookies. SDM uses them only for your downloads, on this computer.</p>
 </section>
 </main>
@@ -67,13 +83,22 @@ if (location.protocol === "file:") {  // this page is next to the extension
   const here = decodeURIComponent(location.pathname).replace(/^\/(?=[A-Za-z]:)/, "").replace(/[^/]*$/, "extension");
   $("folder").textContent = here.replace(/\//g, "\\");
 }
+const version = (location.hash.match(/^#update=([\d.]+)$/) || [])[1];
+if (version) {
+  document.title = "Update the SDM extension";
+  $("version").textContent = version;
+  $("new").hidden = false;
+  $("intro").hidden = true;
+}
 function choose(name) {
   for (const b of document.querySelectorAll("nav button")) b.setAttribute("aria-pressed", b.dataset.for === name);
   $("firefox").hidden = name !== "firefox";
   $("other").hidden = name !== "other";
-  $("steps").hidden = name === "firefox" || name === "other";
-  if ($("steps").hidden) return;
-  $("page").textContent = name + "://extensions";
+  const byHand = name !== "firefox" && name !== "other";
+  $("steps").hidden = !byHand || Boolean(version);
+  $("update").hidden = !byHand || !version;
+  if (!byHand) return;
+  $("page").textContent = $("page2").textContent = name + "://extensions";
   $("where").textContent = name === "edge" ? "It is on the left side." : "It is at the top right.";
 }
 document.querySelector("nav").onclick = e => e.target.dataset.for && choose(e.target.dataset.for);

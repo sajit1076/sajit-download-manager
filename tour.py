@@ -67,7 +67,7 @@ def run(App):
     app.base.set(str(temp))
     app.folders = {}
     app.offer_firefox = lambda: None  # its window is opened below
-    app.first_guide = lambda: None
+    app.first_guide = app.auto_check = lambda: None
 
     def wait(ready, seconds, what):
         end = time.monotonic() + seconds
@@ -209,6 +209,28 @@ def run(App):
         app.load_history()
         assert len(app.items) == 2 * count
         print("ok list from 3.7", flush=True)
+
+        # a newer SDM: at a download and when SDM is opened, not twice, and it waits for downloads
+        app.release = {"version": "99.1", "notes": "Text\n- New: **one**\n- Fixed: two\n"}
+        texts = lambda w: [c.cget("text") for c in w.winfo_children() if "text" in c.keys()] + [
+            t for c in w.winfo_children() for t in texts(c)]
+        app.add_links([site + f"small-{i}.bin" for i in (6, 7)])
+        windows(dialogs.Links)[0].finish(False)
+        wait(lambda: windows(dialogs.UpdateOffer), 10, "the update window at a download")
+        app.show_window()
+        pause(1)
+        offer, = windows(dialogs.UpdateOffer)
+        assert {"1.", "New: one", "2.", "Fixed: two", "Update Now" if not tools.MAC else "Open download page"} <= set(texts(offer))
+        picture("164-update")
+        offer.cancel()
+        assert {"Without SDM 99.1 you miss:", "New: one", "Close"} <= set(texts(offer))
+        picture("164-update-cancel")
+        offer.destroy()
+        app.show_window()
+        wait(lambda: windows(dialogs.UpdateOffer), 5, "the update window when SDM is opened")
+        close_windows()
+        app.release = None
+        print("ok update window", flush=True)
 
         dialogs.FirefoxOffer(app, lambda: None)
         picture("165-firefox")

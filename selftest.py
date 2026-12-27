@@ -59,7 +59,7 @@ def check_cancel():
 def check_windows(App, temp):
     app, errors = App(), []
     app.report_callback_exception = lambda *e: errors.append(e)
-    app.offer_firefox = app.first_guide = lambda: None
+    app.offer_firefox = app.first_guide = app.auto_check = lambda: None
     app.update()
     assert app.table.winfo_ismapped() and app.icons, "the main window is not complete"
     app.settings_dialog()

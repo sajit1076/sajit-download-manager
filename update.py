@@ -34,6 +34,19 @@ def page():
     return f"https://github.com/{read('repo.txt')}/releases/latest"
 
 
+def changes(notes):
+    """The points ("- ...") of the release notes."""
+    return [line[2:].replace("**", "").strip() for line in notes.splitlines() if line.startswith("- ")]
+
+
+def notes_file(repo, tag):
+    try:
+        with open_url(f"https://raw.githubusercontent.com/{repo}/{tag}/RELEASE_NOTES.md") as r:
+            return r.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
 def from_website(repo):
     """The API allows few requests per IP address, the normal web page does not count.
 
@@ -45,12 +58,13 @@ def from_website(repo):
         raise IOError("no release has been published yet")
     tag = final.rsplit("/releases/tag/", 1)[1]
     url = f"https://github.com/{repo}/releases/download/{tag}/{SETUP}"
+    notes = notes_file(repo, tag)
     if tools.MAC:
         try:
             open_url(url).close()
         except urllib.error.HTTPError:  # this release has no Mac version
-            return {"tag_name": urllib.parse.unquote(tag), "body": "", "assets": []}
-    return {"tag_name": urllib.parse.unquote(tag), "body": "",
+            return {"tag_name": urllib.parse.unquote(tag), "body": notes, "assets": []}
+    return {"tag_name": urllib.parse.unquote(tag), "body": notes,
             "assets": [{"name": SETUP, "browser_download_url": url}]}
 
 

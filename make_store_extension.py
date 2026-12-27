@@ -19,6 +19,8 @@ def read(name):
 
 
 manifest = json.loads(read("manifest.json"))
+firefox = json.loads(Path("extension-firefox/manifest.json").read_text(encoding="utf-8"))
+assert manifest["version"] == firefox["version"], "both extensions need the same version"
 manifest["content_scripts"][0]["exclude_matches"] = SITES
 background = swap(read("background.js"), "async function post(data, start = true) {\n", """\
 const BLOCKED = /^https?:\\/\\/([^/]+\\.)?(youtube\\.com|youtube-nocookie\\.com|youtu\\.be|googlevideo\\.com)([:/?#]|$)/i;
